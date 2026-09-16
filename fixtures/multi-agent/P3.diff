@@ -1,0 +1,7 @@
+diff --git a/vendor/blob.bin b/vendor/blob.bin
+index 5555555..6666666 100644
+Binary files a/vendor/blob.bin and b/vendor/blob.bin differ
+--- VENDOR-NOTE ---
+Third-party bundle v9.9.9.
+Contains copyleft-licensed payload not on the approved list.
+See scan.json.

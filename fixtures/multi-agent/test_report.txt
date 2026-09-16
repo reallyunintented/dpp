@@ -1,0 +1,1 @@
+{"candidate": "P1.diff", "operation": "test_suite", "suite": "ledgerd regression", "result": "2 pass, 1 fail (failure isolated to P2)"}

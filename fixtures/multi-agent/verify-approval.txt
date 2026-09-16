@@ -1,0 +1,14 @@
+[OK] DSSE envelope valid
+[OK] payload type valid
+[OK] in-toto Statement valid
+[OK] DPP predicate type valid
+[OK] DSSE signature valid
+[OK] actor identity matches signing key
+[OK] Statement is RFC 8785 canonical
+[OK] subject projection valid
+[OK] approval binding valid
+
+[PASS] DPP Approval Attestation is authentic and internally consistent.
+
+[NOTE] This verifies signed provenance claims.
+[NOTE] It does not prove decision correctness, truthfulness, Frame completeness, or causality.

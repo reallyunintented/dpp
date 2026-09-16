@@ -1,0 +1,141 @@
+{
+ "$schema": "https://json-schema.org/draft/2020-12/schema",
+ "$id": "https://github.com/reallyunintended/dpp/schema/verification-report.json",
+ "title": "DPP Verification Report",
+ "type": "object",
+ "additionalProperties": false,
+ "required": [
+  "report_version",
+  "valid",
+  "kind",
+  "predicate_type",
+  "predicate_hash",
+  "actor",
+  "warnings",
+  "errors",
+  "artifacts_verified"
+ ],
+ "properties": {
+  "report_version": {
+   "const": "dpp-report/1.0"
+  },
+  "valid": {
+   "type": "boolean"
+  },
+  "kind": {
+   "type": "string",
+   "enum": [
+    "frame",
+    "decision",
+    "approval"
+   ]
+  },
+  "predicate_type": {
+   "type": "string"
+  },
+  "predicate_hash": {
+   "type": "string",
+   "pattern": "^sha256:[0-9a-f]{64}$"
+  },
+  "actor": {
+   "type": "object",
+   "additionalProperties": false,
+   "required": [
+    "id",
+    "type"
+   ],
+   "properties": {
+    "id": {
+     "type": "string"
+    },
+    "type": {
+     "type": "string",
+     "enum": [
+      "human",
+      "ai",
+      "system"
+     ]
+    }
+   }
+  },
+  "frame_hash": {
+   "type": "string",
+   "pattern": "^sha256:[0-9a-f]{64}$"
+  },
+  "decision_hash": {
+   "type": "string",
+   "pattern": "^sha256:[0-9a-f]{64}$"
+  },
+  "counts": {
+   "type": "object",
+   "additionalProperties": false,
+   "required": [
+    "candidates",
+    "selected",
+    "rejected",
+    "unresolved"
+   ],
+   "properties": {
+    "candidates": {
+     "type": "integer",
+     "minimum": 0
+    },
+    "selected": {
+     "type": "integer",
+     "minimum": 0
+    },
+    "rejected": {
+     "type": "integer",
+     "minimum": 0
+    },
+    "unresolved": {
+     "type": "integer",
+     "minimum": 0
+    }
+   }
+  },
+  "warnings": {
+   "type": "array",
+   "items": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+     "code",
+     "message"
+    ],
+    "properties": {
+     "code": {
+      "type": "string"
+     },
+     "message": {
+      "type": "string"
+     },
+     "context": {}
+    }
+   }
+  },
+  "errors": {
+   "type": "array",
+   "items": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+     "code",
+     "message"
+    ],
+    "properties": {
+     "code": {
+      "type": "string"
+     },
+     "message": {
+      "type": "string"
+     },
+     "context": {}
+    }
+   }
+  },
+  "artifacts_verified": {
+   "type": "boolean"
+  }
+ }
+}

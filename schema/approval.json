@@ -1,0 +1,45 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/reallyunintended/dpp/schema/approval.json",
+  "title": "DPP Approval Predicate v1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["decision_hash", "approval_actor", "result", "timestamp"],
+  "properties": {
+    "decision_hash": {
+      "type": "string",
+      "pattern": "^sha256:[0-9a-f]{64}$"
+    },
+    "approval_actor": {
+      "$ref": "#/$defs/actor"
+    },
+    "result": {
+      "type": "string",
+      "enum": ["approved", "rejected"]
+    },
+    "reason": {
+      "type": "string"
+    },
+    "timestamp": {
+      "type": "integer",
+      "minimum": 0
+    }
+  },
+  "$defs": {
+    "actor": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "type"],
+      "properties": {
+        "id": {
+          "type": "string",
+          "pattern": "^did:key:z[1-9A-HJ-NP-Za-km-z]+$"
+        },
+        "type": {
+          "type": "string",
+          "enum": ["human", "ai", "system"]
+        }
+      }
+    }
+  }
+}

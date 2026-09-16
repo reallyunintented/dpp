@@ -1,0 +1,67 @@
+{
+ "$schema": "https://json-schema.org/draft/2020-12/schema",
+ "$id": "https://github.com/reallyunintended/dpp/schema/frame.json",
+ "title": "DPP Frame Predicate v1",
+ "type": "object",
+ "additionalProperties": false,
+ "required": [
+  "policy_hash",
+  "candidate_set",
+  "timestamp",
+  "frame_authority"
+ ],
+ "properties": {
+  "policy_hash": {
+   "type": "string",
+   "pattern": "^sha256:[0-9a-f]{64}$"
+  },
+  "input_set": {
+   "type": "array",
+   "uniqueItems": true,
+   "items": {
+    "type": "string",
+    "pattern": "^sha256:[0-9a-f]{64}$"
+   }
+  },
+  "candidate_set": {
+   "type": "array",
+   "minItems": 1,
+   "uniqueItems": true,
+   "items": {
+    "type": "string",
+    "pattern": "^sha256:[0-9a-f]{64}$"
+   }
+  },
+  "timestamp": {
+   "type": "integer",
+   "minimum": 0
+  },
+  "frame_authority": {
+   "$ref": "#/$defs/actor"
+  }
+ },
+ "$defs": {
+  "actor": {
+   "type": "object",
+   "additionalProperties": false,
+   "required": [
+    "id",
+    "type"
+   ],
+   "properties": {
+    "id": {
+     "type": "string",
+     "pattern": "^did:key:z[1-9A-HJ-NP-Za-km-z]+$"
+    },
+    "type": {
+     "type": "string",
+     "enum": [
+      "human",
+      "ai",
+      "system"
+     ]
+    }
+   }
+  }
+ }
+}

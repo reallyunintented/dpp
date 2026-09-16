@@ -1,0 +1,13 @@
+diff --git a/ledgerd/wal.c b/ledgerd/wal.c
+index 1111111..2222222 100644
+--- a/ledgerd/wal.c
++++ b/ledgerd/wal.c
+@@ -40,7 +40,7 @@
+-#define WAL_FLUSH_THRESHOLD 4096
++#define WAL_FLUSH_THRESHOLD 16384
+@@ -88,6 +88,9 @@ int wal_append(struct wal *w, const struct record *r) {
++    /* INC-4417: idempotency guard on replayed offsets. */
++    if (r->offset <= w->committed_offset)
++        return WAL_DUPLICATE;
+     return wal_write(w, r);
+ }

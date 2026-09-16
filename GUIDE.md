@@ -1,0 +1,388 @@
+# DPP User Guide
+
+A practical how-to for the DPP/1.2 reference implementation (`dpp`).
+For protocol rationale see `README.md`; for normative rules see `SPEC.md`.
+
+DPP answers one narrow question:
+
+> What decision state did this actor cryptographically commit to,
+> relative to a signed bounded Frame?
+
+It does **not** prove correctness, truthfulness, Frame completeness,
+causality, or authorization. Keep the [Frame-origin limitation](#8-frame-origin-read-this) in mind before designing around DPP.
+
+---
+
+## 1. Install
+
+Prerequisites: Rust toolchain 1.98.1 (`rust-toolchain.toml` pins it).
+Dependencies are vendored, so a clean checkout builds with no network:
+
+```bash
+cargo build --offline
+./target/debug/dpp --help
+```
+
+The binary is `dpp` with four subcommands: `keygen`, `frame`, `sign` (`dpp sign`
+has its own ordered grammar — see §5), `approve`, and `verify`.
+
+---
+
+## 2. Concepts in five minutes
+
+- **Frame** — a signed commitment to a *candidate universe*: the exact set of
+  files under consideration, identified by SHA-256 digests (`policy_hash`,
+  `input_set`, `candidate_set`), plus a timestamp and an authority identity.
+- **Decision** — a signed resolution of one Frame: exactly one candidate
+  `selected`, the rest each `rejected` (with a reason, optional evidence) or
+  explicitly `unresolved`. Optionally links parent decisions.
+- **Approval** — an optional signed `approved`/`rejected` verdict on one
+  exact Decision hash.
+- **Identity** — offline Ed25519 `did:key` (e.g. `did:key:z6Mk…`). No network,
+  no registry. The actor `type` (`human`/`ai`/`system`) is descriptive only.
+- **Digests, not paths** — predicates contain `sha256:<hex>` digests only.
+  Filenames are never serialized. Two files with identical bytes are the same
+  candidate.
+
+---
+
+## 3. Tutorial: your first signed decision
+
+Work in a scratch directory with three files:
+
+```bash
+mkdir -p demo/art && cd demo
+printf 'policy v1' > art/policy.md
+printf 'patch one' > art/P1.diff
+printf 'patch two' > art/P2.diff
+```
+
+### 3.1 Generate keys
+
+```bash
+dpp keygen --output frame_authority.key --type ed25519
+# prints: did:key:z6Mk…  (this identity will appear in the Frame)
+
+dpp keygen --output decision_actor.key --type ed25519
+```
+
+Keys are PKCS#8 PEM, written with owner-only (`0600`) permissions.
+Loading refuses group/other-readable key files — `chmod 600` them if you
+moved them around. Deterministic fixture keys: add
+`--seed-hex <64-hex-chars>`. Encrypted keys: add `--encrypt` (prompts with
+echo disabled; see §9).
+
+### 3.2 Create the Frame
+
+```bash
+dpp frame \
+  --policy art/policy.md \
+  --candidate art/P1.diff \
+  --candidate art/P2.diff \
+  --key frame_authority.key \
+  --authority-type system \
+  --output frame.dpp.json
+# [OK] frame signed: sha256:<frame-hash>
+```
+
+Rules that bite beginners:
+
+- Every `--policy`/`--input`/`--candidate` must be a **regular, non-symlink
+  file**. Symlinks are refused.
+- At least one `--candidate` is required.
+- Repeating the same candidate path is an error, as are two different paths
+  with identical bytes (content-addressed identity would collapse them).
+- Duplicate input digests are rejected.
+- Order doesn't matter: sets are sorted before hashing, so reordered flags
+  produce byte-identical output (try it).
+
+### 3.3 Sign a Decision
+
+```bash
+dpp sign \
+  --frame frame.dpp.json \
+  --select art/P1.diff \
+  --reject art/P2.diff --reason "Test T2 failed." \
+  --key decision_actor.key \
+  --actor-type ai \
+  --output decision.dpp.json
+# [OK] decision signed: sha256:<decision-hash>
+```
+
+Accounting is **exhaustive**: every Frame candidate must land in exactly one
+of `selected` / `rejected` / `unresolved`. With two candidates, selecting one
+and rejecting the other covers the universe. A third candidate would need an
+explicit `--reject` or `--unresolved` — omitting it is an error, not a
+default. (`--select` appears once; `--reject`/`--unresolved` repeat.)
+
+The `--reject … --reason … [--evidence …]` **order matters**: each `--reject`
+opens a record that its `--reason` (exactly one, required) and `--evidence`
+files attach to. `--evidence` must immediately follow its `--reason`.
+Dangling flags are usage errors (exit 2). Full grammar in §5.
+
+### 3.4 Verify it
+
+```bash
+dpp verify decision.dpp.json \
+  --kind decision \
+  --frame frame.dpp.json \
+  --artifacts art
+```
+
+`--kind` is mandatory and must agree with the file's authenticated type.
+On success you get the `[OK]` chain, candidate counts, and:
+
+```text
+[PASS] DPP Decision Attestation is authentic and internally consistent.
+```
+
+`--artifacts art` makes the directory a **closed set**: every digest referenced
+by the decision (and its frame) must be present. Without it you get
+structural verification plus
+`[WARN] No --artifacts supplied; artifact availability not asserted.`
+Extra files in the directory are fine — they warn with a count and are
+ignored. Symlinks, hidden files, and subdirectories are skipped, not indexed.
+
+Exit codes: `0` valid · `1` verification failure · `2` malformed input, usage
+error, or resource-limit refusal.
+
+---
+
+## 4. Evidence and unresolved
+
+Attach committed evidence to a rejection:
+
+```bash
+printf 'T2 output' > art/test_log.txt
+
+dpp sign \
+  --frame frame.dpp.json \
+  --select art/P1.diff \
+  --reject art/P2.diff --reason "Test T2 failed." --evidence art/test_log.txt \
+  --key decision_actor.key \
+  --output decision.dpp.json
+```
+
+Verification with `--artifacts art` now also checks `test_log.txt`'s bytes
+against the committed digest. Same filename with different bytes fails.
+A rejection with no `--evidence` is a *signed assertion without committed
+artifact* — valid, but the verifier will never call it evidence-backed.
+
+Mark candidates you are not judging:
+
+```bash
+dpp sign \
+  --frame frame.dpp.json \
+  --select art/P1.diff \
+  --unresolved art/P2.diff --note "Deferred to security review." \
+  --key decision_actor.key \
+  --output decision.dpp.json
+```
+
+This verifies cleanly (`unresolved` ≠ `rejected`) with a warning that one
+candidate carries no evaluation/rejection claim. High unresolved counts are a
+policy concern for *your* tooling, not a cryptographic failure.
+
+> The v1.2 CLI has no flags for `evaluations` or `execution_context`. Those
+> wire-format fields are emitted programmatically (see
+> `examples/eval_decision.rs`, used by the multi-agent demo).
+
+---
+
+## 5. The `dpp sign` grammar (read before scripting)
+
+`dpp sign` is order-sensitive:
+
+```text
+dpp sign --frame <file> --select <path>
+  [--reject <path> --reason <text> [--evidence <path> ...]]
+  [--unresolved <path> [--note <text>]]
+  [--parent-decision <file> ...] [--parent <file> ...]
+  [--frame-context <file> ...] [--artifacts <dir>]
+  --key <file> [--actor-type ai|human|system] [--timestamp <u>]
+  --output <file>
+```
+
+- `--frame` is singular and required: the Frame this Decision binds to.
+- `--parent-decision <file>` **creates** a parent reference (hash recorded in
+  the new predicate). Repeatable.
+- `--parent <file>` only **supplies** material to verify already-referenced
+  parents. It never creates a reference. (Same split exists at verify time:
+  `--frame-context` supplies ancestor Frames.)
+- `--timestamp` on `sign` is accepted but **never serialized** (decisions
+  carry no timestamp); it exists for reproducible diagnostics.
+- Every `--reject` needs exactly one `--reason`; `--evidence` must directly
+  follow its `--reason`; `--note` must directly follow its `--unresolved`.
+
+Before signing, `dpp sign` **fully re-verifies** the Frame and every declared
+parent (recursively, at full depth). If a dependency doesn't verify, nothing
+is signed.
+
+---
+
+## 6. Approvals: human sign-off on a Decision
+
+```bash
+dpp keygen --output approver.key --type ed25519
+
+dpp approve \
+  --decision decision.dpp.json \
+  --frame frame.dpp.json \
+  --artifacts art \
+  --result approved \
+  --reason "Reviewed orchestrated outcome." \
+  --key approver.key \
+  --actor-type human \
+  --output approval.dpp.json
+
+dpp verify approval.dpp.json \
+  --kind approval \
+  --decision decision.dpp.json \
+  --frame frame.dpp.json \
+  --artifacts art
+```
+
+Approval verifies the whole referenced Decision graph first, then binds to
+the exact Decision hash. It proves the approver signed *that result for that
+hash* — not that they read the evidence, understood it, or were authorized.
+
+---
+
+## 7. Multi-agent pattern: parent decisions
+
+Sub-agent decisions become provenance inputs to an orchestrator decision:
+
+```bash
+# D1..D3 each bind the same shared frame (or their own frames)
+dpp sign --frame frame.dpp.json --select art/P1.diff \
+  --reject art/P2.diff --reason "Out of scope." \
+  --key research.key --output d1.dpp.json
+# ... d2.dpp.json, d3.dpp.json ...
+
+# D4 consumes them as parents
+dpp sign --frame frame.dpp.json \
+  --parent-decision d1.dpp.json \
+  --parent-decision d2.dpp.json \
+  --parent-decision d3.dpp.json \
+  --select art/P1.diff \
+  --reject art/P2.diff --reason "Per test agent: T2 failed." --evidence art/test_log.txt \
+  --key orchestrator.key \
+  --output d4.dpp.json
+
+dpp verify d4.dpp.json --kind decision \
+  --frame frame.dpp.json \
+  --parent d1.dpp.json --parent d2.dpp.json --parent d3.dpp.json \
+  --artifacts art
+```
+
+Every parent is verified with the **same** rules as the root (signature,
+Frame binding, accounting, evidence, and its own parents). Missing parents,
+missing parent Frames, or cycles fail. Supplied-but-unreferenced files warn
+and are ignored. Parent links are provenance, not authority: DPP has no
+voting, quorum, or trust weights — the orchestrator decides what parents mean.
+
+A complete runnable version (research/test/security → orchestrator →
+approval, with programmatic `evaluations` on the test agent) lives in
+`examples/orchestrated-agent/run.sh`; golden outputs are in
+`fixtures/multi-agent/`.
+
+---
+
+## 8. Frame-origin — read this
+
+A signed Frame can omit candidates, and no verifier can detect that:
+
+```text
+actual universe:  A B C D
+signed Frame:     A B C     <- verifier can only confirm THIS claim
+```
+
+DPP is strongest when something independent constrains the universe — a CI
+system, fuzzer, solver, or workflow engine that enumerates candidates. If
+your Frame authority is "whatever the agent felt like listing," DPP still
+gives you tamper-evidence and accounting *relative to that list*, and nothing
+more. Design your Frame-generation step as carefully as your verification
+step.
+
+---
+
+## 9. Key management
+
+| Form | Notes |
+|---|---|
+| Raw 32-byte seed file | Accepted on load. `0600` enforced. |
+| Hex seed (64 chars) | Accepted on load; `--seed-hex` on keygen for fixtures. |
+| PKCS#8 PEM, unencrypted | Default `keygen` output. |
+| PKCS#8 PEM, encrypted | `keygen --encrypt`, or load: prompts on `/dev/tty` (no echo). |
+
+Non-interactive fallback: `DPP_KEY_PASSPHRASE` (warns on every use, never
+logged). Prefer the TTY prompt; treat the env var as CI-only.
+
+There is no key rotation protocol: identities *are* keys, so rotation means a
+new `did:key` appearing as a new actor. Authorize actor lists in your own
+policy layer above the verifier.
+
+---
+
+## 10. Machine-readable output
+
+```bash
+dpp verify decision.dpp.json --kind decision --frame frame.dpp.json \
+  --artifacts art --format json
+# stdout: {"report_version": "dpp-report/1.0", "valid": true, ...}
+# stderr: human-readable diagnostics (stdout stays empty in text mode)
+```
+
+The JSON report follows `schema/verification-report.json` (`dpp-report/1.0`).
+Warnings never flip `valid`. Fields that don't apply (`counts` for frames,
+`frame_hash` for approvals…) are omitted, not nulled.
+
+---
+
+## 11. Troubleshooting
+
+| Symptom | Likely cause |
+|---|---|
+| `key file … must be owner-only` | `chmod 600` the key file. |
+| `refusing symlink` / `not a regular file` | Pass real files; DPP hashes raw bytes and never follows links. |
+| `dangling --reason/--evidence/--note` (exit 2) | Scoping order wrong — see §5. |
+| `predicateType … does not match --kind` (exit 2) | Wrong `--kind` for the file (e.g. `--kind decision` on a frame). |
+| `missing frame <hash>` (exit 1) | Supply the Frame via `--frame` (and ancestors via `--frame-context`). |
+| `missing parent <hash>` (exit 1) | Supply the parent file via `--parent`. |
+| `candidates missing from status buckets` (exit 1) | Every Frame candidate needs `--reject` or `--unresolved`. |
+| `missing artifact <hash>` (exit 1) | `--artifacts` dir lacks a referenced file (or has same-name-different-bytes). |
+| `signature verification failed` (exit 1) | File tampered, wrong key, or actor/key mismatch. |
+| `payload is not RFC 8785 canonical` (exit 1) | Hand-edited JSON; re-sign instead of editing. |
+| `duplicate property key` (exit 2) | Malformed JSON; signers must emit canonical bytes. |
+| `resource limit exceeded` (exit 2) | >100 supplied attestations, >10 MiB envelope, oversized artifacts, or depth >100. Rebuild with raised limits (compile-time constants). |
+
+General rule: **never hand-edit an attestation**. Rebuild and re-sign from
+source files; verification is byte-strict by design.
+
+---
+
+## 12. Reproducibility
+
+- `--timestamp <unix-seconds>` on `frame`/`approve` overrides wall-clock time
+  for fixtures. (`sign` accepts it but never serializes it.)
+- `--seed-hex` on `keygen` makes keys deterministic.
+- With fixed keys, timestamps, and file bytes, envelopes are
+  byte-reproducible — the committed fixtures prove it (see
+  `examples/orchestrated-agent/run.sh`, which diffs fresh output against
+  golden files byte-for-byte).
+
+## 13. Command quick reference
+
+```bash
+dpp keygen  --output <key> [--seed-hex <64hex>] [--type ed25519] [--encrypt]
+dpp frame   --policy <f> [--input <f> ...] --candidate <f> ... --key <k>
+            [--authority-type system|ai|human] [--timestamp <u>] --output <f>
+dpp sign    # ordered grammar — see §5
+dpp approve --decision <f> [--frame <f> ...] [--parent <f> ...]
+            [--artifacts <dir>] --result approved|rejected [--reason <t>]
+            --key <k> [--actor-type human|ai|system] [--timestamp <u>]
+            --output <f>
+dpp verify  <file> --kind frame|decision|approval [--frame <f> ...]
+            [--frame-context <f> ...] [--parent <f> ...]
+            [--decision <f>] [--artifacts <dir>] [--format text|json]
+```

@@ -1,0 +1,14 @@
+diff --git a/ledgerd/queue.c b/ledgerd/queue.c
+index 3333333..4444444 100644
+--- a/ledgerd/queue.c
++++ b/ledgerd/queue.c
+@@ -1,7 +1,7 @@
+-#include "mutex_queue.h"
++#include "lockfree_queue.h"
+@@ -20,9 +20,9 @@ void queue_push(struct queue *q, void *item) {
+-    mutex_lock(&q->lock);
+-    ring_push(&q->ring, item);
+-    mutex_unlock(&q->lock);
++    /* EXPERIMENTAL: fails regression test T2 (ABA race on wrap). */
++    lf_ring_push(&q->lfring, item);
+ }

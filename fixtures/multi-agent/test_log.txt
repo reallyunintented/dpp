@@ -1,0 +1,5 @@
+test_suite: ledgerd regression
+T1 wal_replay ............ PASS
+T2 queue_wrap ............ FAIL (P2: ABA race on ring wrap)
+T3 idempotency ........... PASS (P1 guard holds)
+summary: 2 pass, 1 fail
