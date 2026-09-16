@@ -428,7 +428,39 @@ it is complete. Self-endorsement (endorser == authority) warns as vacuous.
 A worked three-DID example (propose → sign → countersign) is covered by
 `tests/authority.rs` with goldens in `fixtures/authority/`.
 
-## 11. Frame-origin — read this
+## 11. Counterfactuals: signed alternate executions
+
+A counterfactual is a signed claim of the form *"had `operation` run
+against `candidate`, it would have produced `result`"*, bound to one exact
+Decision. Emission is **programmatic-only** — no CLI command or flag
+produces counterfactuals (a deliberate ban, SPEC §45/§49); the sanctioned
+path is the library (`CounterfactualInput` + `build_counterfactual`) as
+demonstrated by `examples/counterfactual.rs` (run from the repo checkout,
+so the offline build configuration applies):
+
+```bash
+cd /path/to/dpp && cargo run --offline --example counterfactual -- \
+  --key /path/to/cf.key --decision /path/to/decision.dpp.json \
+  --candidate /path/to/art/P2.diff --operation test_suite \
+  --result /path/to/art/test_report.txt \
+  --note "Would have failed on the ABA race." \
+  --output /path/to/cf.dpp.json
+
+dpp verify cf.dpp.json --kind counterfactual \
+  --decision decision.dpp.json --frame frame.dpp.json \
+  --artifacts art
+```
+
+Verification fully verifies the referenced decision graph first, then binds
+the hash, checks the premise candidate belongs to the bound Frame, and
+resolves `result` under `--artifacts`. A counterfactual never satisfies
+accounting and never moves a candidate between buckets.
+
+**Causality warning:** a verified counterfactual proves only that the claim
+was signed. It is not evidence for the rejection, not a causal proof, and
+implementations must never present it as either.
+
+## 12. Frame-origin — read this
 
 A signed Frame can omit candidates, and no verifier can detect that:
 
@@ -446,7 +478,7 @@ step.
 
 ---
 
-## 12. Key management
+## 13. Key management
 
 | Form | Notes |
 |---|---|
@@ -464,7 +496,7 @@ policy layer above the verifier.
 
 ---
 
-## 13. Machine-readable output
+## 14. Machine-readable output
 
 ```bash
 dpp verify decision.dpp.json --kind decision --frame frame.dpp.json \
@@ -479,7 +511,7 @@ Warnings never flip `valid`. Fields that don't apply (`counts` for frames,
 
 ---
 
-## 14. Troubleshooting
+## 15. Troubleshooting
 
 | Symptom | Likely cause |
 |---|---|
@@ -501,7 +533,7 @@ source files; verification is byte-strict by design.
 
 ---
 
-## 15. Reproducibility
+## 16. Reproducibility
 
 - `--timestamp <unix-seconds>` on `frame`/`approve` overrides wall-clock time
   for fixtures. (`sign` accepts it but never serializes it.)
@@ -511,7 +543,7 @@ source files; verification is byte-strict by design.
   `examples/orchestrated-agent/run.sh`, which diffs fresh output against
   golden files byte-for-byte).
 
-## 16. Command quick reference
+## 17. Command quick reference
 
 ```bash
 dpp keygen  --output <key> [--seed-hex <64hex>] [--type ed25519] [--encrypt]

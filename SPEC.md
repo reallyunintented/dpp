@@ -1903,6 +1903,7 @@ The reference implementation applies the following resolved choices to the froze
 33. Trust extension (§46.5, `dpp-policy/1.1`): authorized authority/actor/parent DID lists, inline role bindings matched against transitive parent + approval actors, and DID-distinct approval quorum over repeatable `--approval`. Parsers accept `1.0` (three-rule files unchanged) and `1.1`; trust fields under `1.0` are a parse error. Transitive closure is by content hash; unreferenced supplied files never count.
 34. Transparency log (§47, `dpp-transparency/1.0`): local append-only JSONL of content hashes with RFC 6962 Merkle inclusion proofs via `dpp transparency anchor|prove|verify|root`. Anchoring requires parseable input but not verification; proofs bind to tree size; exit 1 for not-included/invalid proof. The log gives tamper-evidence and ordering only — file integrity is the operator's job.
 35. External authorities (§48): keyless `dpp frame-propose` emitting a `dpp-manifest/1.0` predicate for a named DID, `dpp frame-sign` requiring key/authority agreement (closed re-hash with `--artifacts`, warned blind signing without), and an additive `frame-endorsement/v1` predicate verified under `--kind endorsement` with the Frame subject projection. Endorsement proves agreement with a hash, never independent key custody.
+36. Counterfactuals (§49, additive `counterfactual/v1`): signed alternate-execution claims (premise candidate + operation, committed result) bound to an exact Decision hash, verified under `--kind counterfactual` with premise closure and result resolution. Emission stays programmatic-only (the §45 CLI ban is reaffirmed); causal-proof labeling is prohibited.
 
 ---
 
@@ -2275,3 +2276,68 @@ the endorser's key is held by a different operator than the authority's
 recomputed the universe, or that the universe is complete. Organizational
 independence of key custody is checkable in principle (e.g. distinct
 authorized DIDs) but is outside this command.
+
+---
+
+# 49. Counterfactual Evidence
+
+A counterfactual is a signed claim about an *alternate* execution: had
+`operation` run against `candidate`, the actor claims it produced `result`.
+It is programmatic-only: the v1.2 CLI ban on evaluation/emission flags
+(§45) is reaffirmed here, and no signing command or flag in this
+specification emits counterfactuals. Libraries and future tooling MAY emit
+them. Nothing here alters v1 predicate semantics; this is a new additive
+predicate type.
+
+## 49.1 Predicate
+
+```json
+{
+  "predicateType": "https://github.com/reallyunintended/dpp/predicate/counterfactual/v1",
+  "predicate": {
+    "decision_hash": "sha256:<the decision this is counterfactual to>",
+    "counterfactual_actor": {"id": "did:key:z6Mk…", "type": "ai"},
+    "premise": {"candidate": "sha256:<P2>", "operation": "test_suite"},
+    "result": "sha256:<result-artifact>",
+    "note": "Suite would have failed on the ABA race.",
+    "timestamp": 1760000000
+  }
+}
+```
+
+- `decision_hash` references the exact Decision this claim is counterfactual
+  to. `premise.candidate` MUST belong to that Decision's bound Frame;
+  a counterfactual about an out-of-frame candidate is meaningless.
+- `premise.operation` is arbitrary non-empty text. `result` commits to the
+  claimed alternate-execution artifact. `note` is optional and, when
+  present, MUST be non-empty. `timestamp` is asserted Unix seconds.
+- Subject reuses the decision binding (`name: "decision"`, digest =
+  `decision_hash` hex), mirroring Approval: the counterfactual is *about*
+  that Decision. There is no counterfactual content hash of its own.
+
+## 49.2 Verification
+
+```bash
+dpp verify cf.dpp.json --kind counterfactual --decision decision.dpp.json \
+  --frame frame.dpp.json --artifacts ./artifacts
+```
+
+`--kind` gains `counterfactual`. Verification mirrors the Approval path:
+envelope, payload type, statement, predicate type, DSSE signature with
+actor/key binding against `counterfactual_actor.id`, canonicality, schema,
+subject-equals-decision-projection, then loading and fully verifying the
+referenced Decision graph with hash comparison. Additionally: the premise
+candidate MUST close against the bound Frame's candidate set, and `result`
+MUST resolve when `--artifacts` is supplied. A counterfactual never
+satisfies candidate accounting and never moves a candidate between status
+buckets.
+
+## 49.3 Causal-proof prohibition
+
+A verified counterfactual establishes only that the actor signed this
+alternate-execution claim for this Decision hash. It does NOT establish
+that the operation occurred, that the result is truthful, that the signer
+inspected anything, or — critically — any causal "would have" relationship.
+Implementations MUST NOT label counterfactuals as causal proofs, MUST NOT
+treat them as evidence backing a rejection, and MUST NOT let them satisfy
+accounting. UI text stating otherwise is non-conformant.

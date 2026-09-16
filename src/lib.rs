@@ -1,6 +1,7 @@
 pub mod approval;
 pub mod canonical;
 pub mod cli;
+pub mod counterfactual;
 pub mod crypto;
 pub mod decision;
 pub mod dsse;

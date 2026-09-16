@@ -947,3 +947,59 @@ pub fn parse_sign_args(argv: &[String]) -> Result<SignRequest, VerifyError> {
         output: output.into(),
     })
 }
+
+/// Programmatic-only counterfactual input (SPEC §49: no CLI emission).
+#[derive(Debug, Clone)]
+pub struct CounterfactualInput {
+    pub decision_hash: String,
+    pub candidate_path: std::path::PathBuf,
+    pub operation: String,
+    pub result_path: std::path::PathBuf,
+    pub note: Option<String>,
+    pub actor_type: String,
+    pub timestamp: i64,
+}
+
+/// Build + sign a counterfactual envelope. The referenced decision is NOT
+/// re-verified here; callers verify before building (or verification fails
+/// downstream at `--kind counterfactual` binding).
+pub fn build_counterfactual(
+    key: &SigningKey,
+    input: &CounterfactualInput,
+) -> Result<Vec<u8>, VerifyError> {
+    if !crate::model::is_digest_str(&input.decision_hash) {
+        return Err(VerifyError::ParseError("bad decision_hash".into()));
+    }
+    let candidate = hash_artifact_path(&input.candidate_path)?;
+    if input.operation.is_empty() {
+        return Err(VerifyError::ParseError("operation must be non-empty".into()));
+    }
+    let result = hash_artifact_path(&input.result_path)?;
+    if input.timestamp < 0 {
+        return Err(VerifyError::ParseError("timestamp must be non-negative".into()));
+    }
+    let did = did_for_signing_key(key);
+    let atype = parse_actor_type(&input.actor_type)?;
+    let mut predicate = json!({
+        "decision_hash": input.decision_hash,
+        "counterfactual_actor": {"id": did, "type": atype},
+        "premise": {"candidate": candidate, "operation": input.operation},
+        "result": result,
+        "timestamp": input.timestamp,
+    });
+    if let Some(n) = &input.note {
+        if n.is_empty() {
+            return Err(VerifyError::ParseError("note must be non-empty".into()));
+        }
+        predicate["note"] = json!(n);
+    }
+    crate::counterfactual::CounterfactualPredicate::parse(&predicate)?;
+    let subject =
+        crate::projection::expected_decision_subject(&input.decision_hash)?;
+    let stmt = build_statement(
+        crate::counterfactual::PREDICATE_TYPE,
+        subject,
+        predicate,
+    );
+    sign_statement_bytes(&stmt, key, &did)
+}

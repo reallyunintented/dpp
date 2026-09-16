@@ -152,6 +152,25 @@ fn verify_single_node(raw: &[u8], path: &Path, kind: Kind) -> Result<SingleNode,
             crate::projection::check_subject(&parsed.subject, &expected)?;
             (did, atype, ep.frame_hash.clone(), vec!["subject projection valid"])
         }
+        Kind::Counterfactual => {
+            let cp = crate::counterfactual::CounterfactualPredicate::parse(&parsed.predicate)?;
+            let did = cp.counterfactual_actor.id.clone();
+            let atype = cp.counterfactual_actor.actor_type.as_str().to_string();
+            let pubkey = crate::identity::parse_did_key(&did)?;
+            crate::dsse::verify_envelope(&env, &did, &pubkey)?;
+            let canon = crate::canonical::jcs_canonicalize(&stmt.value)?;
+            if canon.as_slice() != env.payload.as_slice() {
+                return Err(VerifyError::CanonicalityError(
+                    "payload is not RFC 8785 canonical".into(),
+                ));
+            }
+            // No content hash of its own; the report hash is the referenced
+            // decision hash, and the subject must equal its projection.
+            let expected =
+                crate::projection::expected_decision_subject(&cp.decision_hash)?;
+            crate::projection::check_subject(&parsed.subject, &expected)?;
+            (did, atype, cp.decision_hash.clone(), vec!["subject projection valid"])
+        }
     };
 
     let mut ok_lines = vec![
@@ -213,9 +232,9 @@ fn verify_single_node(raw: &[u8], path: &Path, kind: Kind) -> Result<SingleNode,
             },
             predicate_value: Value::Null,
         }),
-        // Endorsements are never indexed into the decision graph; the
-        // verify_file Endorsement arm resolves the frame directly.
-        Kind::Endorsement => IndexedNode::Decision(IndexedDecision {
+        // Endorsements and counterfactuals are never indexed into the
+        // decision graph; their verify_file arms resolve references directly.
+        Kind::Endorsement | Kind::Counterfactual => IndexedNode::Decision(IndexedDecision {
             path: path.to_path_buf(),
             decision_hash: content_hash.clone(),
             frame_hash: content_hash.clone(),
@@ -368,6 +387,46 @@ fn verify_decision_recursive(
     let _ = is_root;
     dfs.exit(&node.decision_hash);
     Ok(counts)
+}
+
+/// Load a decision file and verify it with its full graph (steps 1–19).
+/// Shared by the Approval and Counterfactual arms.
+fn load_and_verify_decision(
+    dec_path: &Path,
+    graph: &GraphInputs,
+    artifacts: &Option<HashMap<String, PathBuf>>,
+) -> Result<IndexedDecision, VerifyError> {
+    let dec_raw = read_limited(dec_path)?;
+    let dec_single = verify_single_node(&dec_raw, dec_path, Kind::Decision)?;
+    let IndexedNode::Decision(dec_node) = dec_single.node else {
+        return Err(VerifyError::SchemaError("expected decision".into()));
+    };
+    let ctx = Ctx {
+        graph,
+        artifacts: artifacts.as_ref(),
+        artifact_used: std::cell::RefCell::new(HashSet::new()),
+    };
+    let mut dfs = Dfs::new();
+    if !graph.frames.contains_key(&dec_node.frame_hash) {
+        return Err(VerifyError::FrameBindingError(format!(
+            "missing frame {}",
+            dec_node.frame_hash
+        )));
+    }
+    verify_decision_recursive(&dec_node, &ctx, &mut dfs, true)?;
+    Ok(dec_node)
+}
+
+/// Re-read a counterfactual target's predicate (already structurally
+/// verified by the caller).
+fn counterfactual_predicate_of(
+    target: &Path,
+) -> Result<crate::counterfactual::CounterfactualPredicate, VerifyError> {
+    let raw = read_limited(target)?;
+    let env = crate::dsse::parse_envelope(&raw)?;
+    let stmt = crate::canonical::parse_strict_statement(&env.payload)?;
+    let parsed = crate::intoto::parse_statement(&stmt.value)?;
+    crate::counterfactual::CounterfactualPredicate::parse(&parsed.predicate)
 }
 
 /// Entry point: verify the attestation at `target` under `opts`.
@@ -595,11 +654,7 @@ pub fn verify_file(target: &Path, opts: &VerifyOptions) -> Result<Report, Verify
                     let dec_path = opts.decision_path_for_approval.as_ref().ok_or_else(|| {
                         VerifyError::ParseError("--decision required for approval".into())
                     })?;
-                    let dec_raw = read_limited(dec_path)?;
-                    let dec_single = verify_single_node(&dec_raw, dec_path, Kind::Decision)?;
-                    let IndexedNode::Decision(dec_node) = &dec_single.node else {
-                        return Err(VerifyError::SchemaError("expected decision".into()));
-                    };
+                    let dec_node = load_and_verify_decision(dec_path, &graph, &artifacts)?;
                     // The approval's content hash IS the referenced decision hash.
                     if dec_node.decision_hash != single.content_hash {
                         return Err(VerifyError::HashBindingError(format!(
@@ -607,21 +662,6 @@ pub fn verify_file(target: &Path, opts: &VerifyOptions) -> Result<Report, Verify
                             single.content_hash, dec_node.decision_hash
                         )));
                     }
-                    // Recursively verify referenced decision graph.
-                    let art_ref = artifacts.as_ref();
-                    let ctx = Ctx {
-                        graph: &graph,
-                        artifacts: art_ref,
-                        artifact_used: std::cell::RefCell::new(HashSet::new()),
-                    };
-                    let mut dfs = Dfs::new();
-                    if !graph.frames.contains_key(&dec_node.frame_hash) {
-                        return Err(VerifyError::FrameBindingError(format!(
-                            "missing frame {}",
-                            dec_node.frame_hash
-                        )));
-                    }
-                    verify_decision_recursive(dec_node, &ctx, &mut dfs, true)?;
                     ok_lines.push("approval binding valid".into());
                     let avid = if artifacts.is_some() { true } else {
                         warnings.push(Warning::new(
@@ -682,6 +722,51 @@ pub fn verify_file(target: &Path, opts: &VerifyOptions) -> Result<Report, Verify
                             String::new(),
                         ));
                         Ok((Some(frame.frame_hash.clone()), None, None, false))
+                    }
+                }
+                Kind::Counterfactual => {
+                    // Counterfactual: bind the referenced decision (fully
+                    // verified with its graph), then premise closure and
+                    // result resolution. Never touches accounting.
+                    let dec_path = opts.decision_path_for_approval.as_ref().ok_or_else(|| {
+                        VerifyError::ParseError("--decision required for counterfactual".into())
+                    })?;
+                    let dec_node = load_and_verify_decision(dec_path, &graph, &artifacts)?;
+                    if dec_node.decision_hash != single.content_hash {
+                        return Err(VerifyError::HashBindingError(format!(
+                            "counterfactual references {} but decision hashes to {}",
+                            single.content_hash, dec_node.decision_hash
+                        )));
+                    }
+                    let cp = counterfactual_predicate_of(target)?;
+                    let frame = graph.frames.get(&dec_node.frame_hash).ok_or_else(|| {
+                        VerifyError::FrameBindingError(format!(
+                            "missing frame {}",
+                            dec_node.frame_hash
+                        ))
+                    })?;
+                    if !frame.predicate.candidate_set.contains(&cp.premise.candidate) {
+                        return Err(VerifyError::CandidateAccountingError(format!(
+                            "premise candidate not in frame: {}",
+                            cp.premise.candidate
+                        )));
+                    }
+                    ok_lines.push("counterfactual binding valid".into());
+                    if let Some(art) = &artifacts {
+                        if !art.contains_key(&cp.result) {
+                            return Err(VerifyError::EvidenceError(format!(
+                                "missing artifact {}",
+                                cp.result
+                            )));
+                        }
+                        Ok((None, Some(dec_node.decision_hash.clone()), None, true))
+                    } else {
+                        warnings.push(Warning::new(
+                            "no-artifacts",
+                            "No --artifacts supplied; artifact availability not asserted.".into(),
+                            String::new(),
+                        ));
+                        Ok((None, Some(dec_node.decision_hash.clone()), None, false))
                     }
                 }
             }
@@ -751,6 +836,7 @@ pub fn render_text_report(rep: &Report, ok_lines: &[&str]) -> String {
             Kind::Decision => "Decision",
             Kind::Approval => "Approval",
             Kind::Endorsement => "Endorsement",
+            Kind::Counterfactual => "Counterfactual",
         };
         s.push_str(&format!(
             "\n[PASS] DPP {noun} Attestation is authentic and internally consistent.\n"
@@ -844,6 +930,17 @@ pub fn ok_lines_for(kind: Kind) -> Vec<&'static str> {
             "Statement is RFC 8785 canonical",
             "subject projection valid",
             "Frame binding valid",
+        ],
+        Kind::Counterfactual => vec![
+            "DSSE envelope valid",
+            "payload type valid",
+            "in-toto Statement valid",
+            "DPP predicate type valid",
+            "DSSE signature valid",
+            "actor identity matches signing key",
+            "Statement is RFC 8785 canonical",
+            "subject projection valid",
+            "counterfactual binding valid",
         ],
     }
 }

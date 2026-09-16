@@ -37,7 +37,8 @@ pub enum Command {
 pub struct VerifyArgs {
     /// Attestation file to verify.
     pub file: PathBuf,
-    /// Semantic validation profile: frame | decision | approval (required).
+    /// Semantic validation profile: frame | decision | approval |
+    /// endorsement | counterfactual (required).
     #[arg(long)]
     pub kind: Option<String>,
     /// Root frame (decision) / dependency frames; repeatable.
