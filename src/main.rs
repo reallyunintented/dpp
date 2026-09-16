@@ -22,6 +22,7 @@ fn main() -> ExitCode {
         Command::FramePropose(args) => run_frame_propose(args),
         Command::FrameSign(args) => run_frame_sign(args),
         Command::Endorse(args) => run_endorse(args),
+        Command::Disclose(args) => run_disclose(args),
     }
 }
 
@@ -177,6 +178,37 @@ fn run_sign_request(req: &dpp::sign::SignRequest) -> Result<(), VerifyError> {
     std::fs::write(&req.output, &env)
         .map_err(|e| VerifyError::ParseError(format!("cannot write output: {e}")))?;
     let _ = writeln!(std::io::stderr(), "[OK] decision signed: {dh}");
+    // 5. Redaction attestation + salts (only with --conceal).
+    if !req.conceal.is_empty() {
+        let predicate = load_verified_predicate(&req.output)?;
+        let (renv, salts) = dpp::sign::build_redaction(
+            &key,
+            &dh,
+            &predicate,
+            &req.conceal,
+            dpp::sign::current_timestamp(),
+        )?;
+        let redaction_out = req.redaction_out.as_ref().ok_or_else(|| {
+            VerifyError::ParseError("--redaction-out required with --conceal".into())
+        })?;
+        std::fs::write(redaction_out, &renv)
+            .map_err(|e| VerifyError::ParseError(format!("cannot write redaction: {e}")))?;
+        let salts_out = req.salts_out.as_ref().ok_or_else(|| {
+            VerifyError::ParseError("--salts-out required with --conceal".into())
+        })?;
+        std::fs::write(salts_out, serde_json::to_vec_pretty(&salts).unwrap())
+            .map_err(|e| VerifyError::ParseError(format!("cannot write salts: {e}")))?;
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            std::fs::set_permissions(salts_out, std::fs::Permissions::from_mode(0o600))
+                .map_err(|e| VerifyError::ParseError(format!("chmod salts: {e}")))?;
+        }
+        let _ = writeln!(
+            std::io::stderr(),
+            "[OK] redaction signed for {dh}; salts are secret key material."
+        );
+    }
     Ok(())
 }
 
@@ -267,6 +299,10 @@ fn run_verify(args: dpp::cli::VerifyArgs) -> ExitCode {
             return ExitCode::from(2);
         }
     };
+    // Disclosure packages are not DSSE envelopes; separate handler.
+    if kind_str == "disclosure" {
+        return run_disclosure_verify(args);
+    }
     let kind: Kind = match kind_str.parse() {
         Ok(k) => k,
         Err(e) => {
@@ -1041,4 +1077,481 @@ fn run_endorse(args: dpp::cli::EndorseArgs) -> ExitCode {
         }
         Err(e) => cli_fail(&e.to_string()),
     }
+}
+
+// --- selective disclosure (SPEC §50) ---
+
+fn hex_of_32(bytes: &[u8; 32]) -> String {
+    let mut s = String::with_capacity(64);
+    for b in bytes {
+        s.push_str(&format!("{b:02x}"));
+    }
+    s
+}
+
+/// Holder context: redaction predicate + decision predicate + secrets.
+struct DiscloseSide {
+    decision_hash: String,
+    redaction: dpp::redaction::RedactionPredicate,
+    decision_predicate: serde_json::Value,
+    secrets: std::collections::HashMap<String, dpp::redaction::SaltEntry>,
+}
+
+fn load_disclose_side(
+    redaction_path: &std::path::Path,
+    salts_paths: &[std::path::PathBuf],
+    decision_path: &std::path::Path,
+    what: &str,
+) -> Result<(serde_json::Value, DiscloseSide), VerifyError> {
+    let redaction_raw = std::fs::read(redaction_path)
+        .map_err(|e| VerifyError::ParseError(format!("cannot read {what} redaction: {e}")))?;
+    let redaction_env: serde_json::Value = serde_json::from_slice(&redaction_raw)
+        .map_err(|e| VerifyError::ParseError(format!("{what} redaction is not JSON: {e}")))?;
+    // Holder-side full verification of the redaction attestation requires
+    // its decision graph; the disclosure verifier re-checks everything, so
+    // here structural validity suffices... except binding: verify the
+    // envelope signature + subject cheaply via the linked-standalone check.
+    let rp = dpp::disclosure::verify_linked_redaction(&redaction_env).map_err(|e| {
+        VerifyError::ParseError(format!("{what} redaction invalid: {e}"))
+    })?;
+    let mut secrets = std::collections::HashMap::new();
+    for sp in salts_paths {
+        for entry in dpp::redaction::parse_salts_file(sp)? {
+            if secrets.contains_key(&entry.field) {
+                return Err(VerifyError::ParseError(format!(
+                    "duplicate salts for field: {}",
+                    entry.field
+                )));
+            }
+            secrets.insert(entry.field.clone(), entry);
+        }
+    }
+    let decision_predicate = load_verified_predicate(decision_path)?;
+    let dh = dpp::decision::decision_hash(&decision_predicate).map_err(|_| {
+        VerifyError::ParseError(format!("{what} decision is not a decision attestation"))
+    })?;
+    // Confirm the file is a decision attestation carrying that hash.
+    let _ = dpp::decision::DecisionPredicate::parse(&decision_predicate)?;
+    if dh != rp.decision_hash {
+        return Err(VerifyError::ParseError(format!(
+            "{what} decision does not match redaction target"
+        )));
+    }
+    Ok((
+        redaction_env,
+        DiscloseSide {
+            decision_hash: dh,
+            redaction: rp,
+            decision_predicate,
+            secrets,
+        },
+    ))
+}
+
+fn side_secret<'a>(
+    side: &'a DiscloseSide,
+    field: &str,
+    what: &str,
+) -> Result<(&'a dpp::redaction::SaltEntry, String), VerifyError> {
+    let entry = side.secrets.get(field).ok_or_else(|| {
+        VerifyError::ParseError(format!("{what}: no salts for field {field}"))
+    })?;
+    let value = dpp::redaction::resolve_field(&side.decision_predicate, &dpp::redaction::parse_field_path(field)?)
+        .map_err(|_| VerifyError::ParseError(format!("{what}: cannot resolve {field}")))?;
+    Ok((entry, value))
+}
+
+fn side_commitment(
+    side: &DiscloseSide,
+    field: &str,
+) -> Result<curve25519_dalek::ristretto::RistrettoPoint, VerifyError> {
+    let concealed = side.redaction.concealed.iter().find(|c| c.field == field).ok_or_else(|| {
+        VerifyError::ParseError(format!("field not concealed: {field}"))
+    })?;
+    dpp::zk::decode_commitment(&concealed.commitment)
+        .map_err(|_| VerifyError::ParseError(format!("bad commitment for {field}")))
+}
+
+fn run_disclose(args: dpp::cli::DiscloseArgs) -> ExitCode {
+    let redaction_path = match args.redaction {
+        Some(p) => p,
+        None => return cli_fail("--redaction is required"),
+    };
+    let decision_path = match args.decision {
+        Some(p) => p,
+        None => return cli_fail("--decision is required"),
+    };
+    let output = match args.output {
+        Some(p) => p,
+        None => return cli_fail("--output is required"),
+    };
+    if args.salts.is_empty() {
+        return cli_fail("at least one --salts is required");
+    }
+    if args.linked.len() != args.linked_salts.len() || args.linked.len() != args.linked_decision.len() {
+        return cli_fail("--linked, --linked-salts, and --linked-decision must align positionally");
+    }
+    let (redaction_env, own) = match load_disclose_side(
+        &redaction_path,
+        &args.salts,
+        &decision_path,
+        "primary",
+    ) {
+        Ok(v) => v,
+        Err(e) => return cli_fail(&e.to_string()),
+    };
+    // Linked sides keyed by decision hash.
+    let mut linked_envs: Vec<serde_json::Value> = Vec::new();
+    let mut linked_sides: std::collections::HashMap<String, DiscloseSide> =
+        std::collections::HashMap::new();
+    for ((lp, ls), ld) in args
+        .linked
+        .iter()
+        .zip(args.linked_salts.iter())
+        .zip(args.linked_decision.iter())
+    {
+        match load_disclose_side(lp, std::slice::from_ref(ls), ld, "linked") {
+            Ok((env, side)) => {
+                if linked_sides.insert(side.decision_hash.clone(), side).is_some() {
+                    return cli_fail("duplicate linked decision");
+                }
+                linked_envs.push(env);
+            }
+            Err(e) => return cli_fail(&e.to_string()),
+        }
+    }
+    // Revealed triples (digest recomputed at build; verifier re-checks).
+    let mut revealed = Vec::new();
+    for field in &args.reveal {
+        let fp = match dpp::redaction::parse_field_path(field) {
+            Ok(p) => p,
+            Err(e) => return cli_fail(&e.to_string()),
+        };
+        if own.redaction.concealed.iter().all(|c| c.field != fp.canonical()) {
+            return cli_fail(&format!("field not concealed: {}", fp.canonical()));
+        }
+        let (entry, value) = match side_secret(&own, &fp.canonical(), "reveal") {
+            Ok(v) => v,
+            Err(e) => return cli_fail(&e.to_string()),
+        };
+        let digest = dpp::redaction::concealment_digest(&entry.salt, &value);
+        let concealed = own
+            .redaction
+            .concealed
+            .iter()
+            .find(|c| c.field == fp.canonical())
+            .expect("checked above");
+        if digest != concealed.digest {
+            return cli_fail(&format!("salt does not match concealed digest for {}", fp.canonical()));
+        }
+        revealed.push((fp.canonical(), entry.salt, value));
+    }
+    // Proofs.
+    let mut proofs = Vec::new();
+    let scalar_of = |entry: &dpp::redaction::SaltEntry, value: &str| {
+        (
+            dpp::zk::value_scalar(value),
+            curve25519_dalek::scalar::Scalar::from_bytes_mod_order(entry.blinding),
+        )
+    };
+    for field in &args.prove_open {
+        let fp = match dpp::redaction::parse_field_path(field) {
+            Ok(p) => p,
+            Err(e) => return cli_fail(&e.to_string()),
+        };
+        let (entry, value) = match side_secret(&own, &fp.canonical(), "prove-open") {
+            Ok(v) => v,
+            Err(e) => return cli_fail(&e.to_string()),
+        };
+        let c = match side_commitment(&own, &fp.canonical()) {
+            Ok(p) => p,
+            Err(e) => return cli_fail(&e.to_string()),
+        };
+        let (m, r) = scalar_of(entry, &value);
+        // Recompute binding first (holder-error detection).
+        if dpp::zk::commit(&m, &r) != c {
+            return cli_fail(&format!("salts do not open commitment for {}", fp.canonical()));
+        }
+        let p = dpp::zk::prove_opening(&m, &r, &dpp::zk::random_scalar(), &dpp::zk::random_scalar());
+        proofs.push(serde_json::json!({
+            "type": "opening",
+            "field": fp.canonical(),
+            "announce": hex_of_32(&p.announce),
+            "s1": hex_of_32(&p.s1),
+            "s2": hex_of_32(&p.s2),
+        }));
+    }
+    for spec in &args.dleq {
+        let (left_s, right_s) = match spec.split_once('=') {
+            Some((a, b)) if !a.is_empty() && !b.is_empty() => (a, b),
+            _ => return cli_fail("--dleq must be A=B"),
+        };
+        let resolve_side = |side_s: &str| -> Result<(String, String), VerifyError> {
+            match side_s.split_once('/') {
+                Some((d, f)) => {
+                    let fp = dpp::redaction::parse_field_path(f)?;
+                    Ok((d.to_string(), fp.canonical()))
+                }
+                None => {
+                    let fp = dpp::redaction::parse_field_path(side_s)?;
+                    Ok((own.decision_hash.clone(), fp.canonical()))
+                }
+            }
+        };
+        let (ldh, lf) = match resolve_side(left_s) {
+            Ok(v) => v,
+            Err(e) => return cli_fail(&e.to_string()),
+        };
+        let (rdh, rf) = match resolve_side(right_s) {
+            Ok(v) => v,
+            Err(e) => return cli_fail(&e.to_string()),
+        };
+        // Re-resolve cleanly for proving (values + blindings + commitments).
+        let grab = |dh: &str, field: &str| -> Result<(curve25519_dalek::scalar::Scalar, curve25519_dalek::scalar::Scalar, curve25519_dalek::ristretto::RistrettoPoint), VerifyError> {
+            let side = if dh == own.decision_hash {
+                &own
+            } else {
+                linked_sides.get(dh).ok_or_else(|| {
+                    VerifyError::ParseError(format!("unknown linked decision: {dh}"))
+                })?
+            };
+            let (entry, value) = side_secret(side, field, "dleq")?;
+            let (m, r) = scalar_of(entry, &value);
+            let c = side_commitment(side, field)?;
+            if dpp::zk::commit(&m, &r) != c {
+                return Err(VerifyError::ParseError(format!(
+                    "salts do not open commitment for {field}"
+                )));
+            }
+            Ok((m, r, c))
+        };
+        let (m, r1, c1) = match grab(&ldh, &lf) {
+            Ok(v) => v,
+            Err(e) => return cli_fail(&e.to_string()),
+        };
+        let (_, r2, c2) = match grab(&rdh, &rf) {
+            Ok(v) => v,
+            Err(e) => return cli_fail(&e.to_string()),
+        };
+        // NOTE: both sides share m by construction of the proof; if the
+        // holder's values differ, verification of C2 fails downstream.
+        let p = dpp::zk::prove_equal(
+            &m,
+            &r1,
+            &r2,
+            &dpp::zk::random_scalar(),
+            &dpp::zk::random_scalar(),
+            &dpp::zk::random_scalar(),
+        );
+        let _ = (c1, c2);
+        proofs.push(serde_json::json!({
+            "type": "equal",
+            "left": {"decision_hash": ldh, "field": lf},
+            "right": {"decision_hash": rdh, "field": rf},
+            "a1": hex_of_32(&p.a1),
+            "a2": hex_of_32(&p.a2),
+            "s1": hex_of_32(&p.s1),
+            "s2": hex_of_32(&p.s2),
+            "s3": hex_of_32(&p.s3),
+        }));
+    }
+    let doc = dpp::disclosure::render_package(&redaction_env, &linked_envs, &revealed, &proofs);
+    if std::fs::write(&output, serde_json::to_vec_pretty(&doc).unwrap()).is_err() {
+        return cli_fail("cannot write package");
+    }
+    let _ = writeln!(std::io::stderr(), "[OK] disclosure package written.");
+    ExitCode::from(0)
+}
+
+/// `dpp verify --kind disclosure`: holder package verification. Text-only
+/// output by design (no versioned JSON report for packages).
+fn run_disclosure_verify(args: dpp::cli::VerifyArgs) -> ExitCode {
+    if args.format != "text" {
+        return cli_fail("--format json is not supported for disclosure");
+    }
+    let raw = match std::fs::read(&args.file) {
+        Ok(b) => b,
+        Err(e) => return cli_fail(&format!("cannot read package: {e}")),
+    };
+    let text = match std::str::from_utf8(&raw) {
+        Ok(t) => t,
+        Err(_) => return cli_fail("package is not valid UTF-8"),
+    };
+    if dpp::canonical::check_no_duplicates(text).is_err() {
+        return cli_fail("package has duplicate properties");
+    }
+    let value: serde_json::Value = match serde_json::from_str(text) {
+        Ok(v) => v,
+        Err(e) => return cli_fail(&format!("package is not valid JSON: {e}")),
+    };
+    let pkg = match dpp::disclosure::parse_package(&value) {
+        Ok(p) => p,
+        Err(e) => {
+            let _ = writeln!(std::io::stderr(), "[FAIL] {e}");
+            return ExitCode::from(e.exit_code() as u8);
+        }
+    };
+    let fail1 = |m: String| {
+        let _ = writeln!(std::io::stderr(), "[FAIL] {m}");
+        ExitCode::from(1)
+    };
+    // 1. Embedded redaction attestation, fully verified with its graph.
+    let redaction_bytes = serde_json::to_vec(&pkg.redaction).unwrap();
+    let opts = VerifyOptions {
+        kind: Kind::Redaction,
+        frame_paths: args.frame,
+        frame_context_paths: args.frame_context,
+        parent_paths: args.parent,
+        decision_path_for_approval: args.decision,
+        artifacts_dir: args.artifacts,
+    };
+    let red_rep = match dpp::verify::verify_envelope_bytes(&redaction_bytes, &args.file, &opts) {
+        Ok(r) => r,
+        Err(e) => {
+            let _ = writeln!(std::io::stderr(), "[FAIL] {e}");
+            return ExitCode::from(e.exit_code() as u8);
+        }
+    };
+    if !red_rep.valid {
+        return fail1(format!("redaction invalid: {}", red_rep.errors.join("; ")));
+    }
+    let _ = writeln!(std::io::stderr(), "[OK] redaction attestation valid");
+    // 2. Linked redactions, standalone (no graphs: the pruning point).
+    let mut commitments: std::collections::HashMap<(String, String), ([u8; 32], String)> =
+        std::collections::HashMap::new();
+    let mut register = |rp: &dpp::redaction::RedactionPredicate| {
+        for c in &rp.concealed {
+            commitments.insert(
+                (rp.decision_hash.clone(), c.field.clone()),
+                (
+                    dpp::zk::decode_commitment(&c.commitment)
+                        .map(|p| dpp::zk::compress_point(&p))
+                        .unwrap_or([0u8; 32]),
+                    c.digest.clone(),
+                ),
+            );
+        }
+    };
+    let own_rp = match load_verified_predicate_from(&redaction_bytes)
+        .ok()
+        .and_then(|v| dpp::redaction::RedactionPredicate::parse(&v).ok())
+    {
+        Some(p) => p,
+        None => return fail1("bad redaction predicate".to_string()),
+    };
+    register(&own_rp);
+    for linked in &pkg.linked {
+        match dpp::disclosure::verify_linked_redaction(linked) {
+            Ok(rp) => {
+                let _ = writeln!(
+                    std::io::stderr(),
+                    "[OK] linked redaction valid for {}",
+                    shorten(&rp.decision_hash)
+                );
+                register(&rp);
+            }
+            Err(e) => return fail1(format!("linked redaction invalid: {e}")),
+        }
+    }
+    // 3. Revealed digests recomputed.
+    for r in &pkg.revealed {
+        let key = (
+            own_rp.decision_hash.clone(),
+            r.field.clone(),
+        );
+        let Some((_, digest)) = commitments.get(&key) else {
+            return fail1(format!("revealed field not concealed: {}", r.field));
+        };
+        if &dpp::redaction::concealment_digest(&r.salt, &r.value) != digest {
+            return fail1(format!("revealed digest mismatch for {}", r.field));
+        }
+        let _ = writeln!(std::io::stderr(), "[OK] revealed {} opens", r.field);
+    }
+    // 4. Zero-knowledge proofs.
+    for proof in &pkg.proofs {
+        match proof {
+            dpp::disclosure::ProofDoc::Opening { field, announce, s1, s2 } => {
+                let key = (own_rp.decision_hash.clone(), field.clone());
+                let Some((commitment, _)) = commitments.get(&key) else {
+                    return fail1(format!("opening proof for unconcealed field: {field}"));
+                };
+                let ok = (|| {
+                    let a = dpp::zk::decode_commitment(announce).ok()?;
+                    let s1p = scalar_from_hex(s1)?;
+                    let s2p = scalar_from_hex(s2)?;
+                    Some(dpp::zk::verify_opening(&dpp::zk::OpeningProof {
+                        commitment: *commitment,
+                        announce: dpp::zk::compress_point(&a),
+                        s1: s1p.to_bytes(),
+                        s2: s2p.to_bytes(),
+                    }))
+                })()
+                .unwrap_or(false);
+                if !ok {
+                    return fail1(format!("opening proof invalid for {field}"));
+                }
+                let _ = writeln!(std::io::stderr(), "[OK] opening proof valid for {field}");
+            }
+            dpp::disclosure::ProofDoc::Equal { left, right, a1, a2, s1, s2, s3 } => {
+                let cl = commitments.get(&(left.decision_hash.clone(), left.field.clone()));
+                let cr = commitments.get(&(right.decision_hash.clone(), right.field.clone()));
+                let (Some((c1, _)), Some((c2, _))) = (cl, cr) else {
+                    return fail1("equal proof references unconcealed field".to_string());
+                };
+                let ok = (|| {
+                    let a1p = dpp::zk::decode_commitment(a1).ok()?;
+                    let a2p = dpp::zk::decode_commitment(a2).ok()?;
+                    let s1p = scalar_from_hex(s1)?;
+                    let s2p = scalar_from_hex(s2)?;
+                    let s3p = scalar_from_hex(s3)?;
+                    Some(dpp::zk::verify_equal(&dpp::zk::EqualProof {
+                        c1: *c1,
+                        c2: *c2,
+                        a1: dpp::zk::compress_point(&a1p),
+                        a2: dpp::zk::compress_point(&a2p),
+                        s1: s1p.to_bytes(),
+                        s2: s2p.to_bytes(),
+                        s3: s3p.to_bytes(),
+                    }))
+                })()
+                .unwrap_or(false);
+                if !ok {
+                    return fail1("equality proof invalid".to_string());
+                }
+                let _ = writeln!(std::io::stderr(), "[OK] equality proof valid");
+            }
+        }
+    }
+    let _ = writeln!(
+        std::io::stderr(),
+        "\n[PASS] DPP Disclosure package is authentic and internally consistent.\n\n[NOTE] Proofs show equality/knowledge only. Unrevealed fields stay hidden; withheld subgraphs stay unproven."
+    );
+    ExitCode::from(0)
+}
+
+fn load_verified_predicate_from(raw: &[u8]) -> Result<serde_json::Value, VerifyError> {
+    let env = dpp::dsse::parse_envelope(raw)?;
+    let stmt = dpp::canonical::parse_strict_statement(&env.payload)?;
+    let parsed = dpp::intoto::parse_statement(&stmt.value)?;
+    Ok(parsed.predicate)
+}
+
+fn scalar_from_hex(s: &str) -> Option<curve25519_dalek::scalar::Scalar> {
+    if s.len() != 64 || !s.bytes().all(|b| b.is_ascii_hexdigit()) {
+        return None;
+    }
+    let mut out = [0u8; 32];
+    for i in 0..32 {
+        out[i] = u8::from_str_radix(&s[2 * i..2 * i + 2], 16).ok()?;
+    }
+    let ct = curve25519_dalek::scalar::Scalar::from_canonical_bytes(out);
+    if bool::from(ct.is_some()) {
+        Some(ct.unwrap())
+    } else {
+        None
+    }
+}
+
+fn shorten(h: &str) -> &str {
+    h.get(..16).unwrap_or(h)
 }

@@ -1,0 +1,6 @@
+[OK] redaction attestation valid
+[OK] revealed rejections[0].reason opens
+
+[PASS] DPP Disclosure package is authentic and internally consistent.
+
+[NOTE] Proofs show equality/knowledge only. Unrevealed fields stay hidden; withheld subgraphs stay unproven.

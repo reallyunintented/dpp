@@ -260,6 +260,7 @@ dependencies = [
  "base64",
  "bs58",
  "clap",
+ "curve25519-dalek",
  "ed25519-dalek",
  "getrandom",
  "pkcs8",

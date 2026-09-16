@@ -28,6 +28,8 @@ pub enum Command {
     FrameSign(FrameSignArgs),
     /// Countersign agreement with an exact Frame hash.
     Endorse(EndorseArgs),
+    /// Build a disclosure package from a redaction attestation + salts.
+    Disclose(DiscloseArgs),
     // NOTE: `dpp sign` uses an order-sensitive reject-scope grammar and is
     // parsed manually (see sign::parse_sign_args); main() intercepts it
     // before clap.
@@ -294,6 +296,40 @@ pub struct EndorseArgs {
     #[arg(long)]
     pub timestamp: Option<i64>,
     /// Output envelope path.
+    #[arg(long)]
+    pub output: Option<PathBuf>,
+}
+
+#[derive(Debug, Parser)]
+pub struct DiscloseArgs {
+    /// Redaction attestation envelope.
+    #[arg(long)]
+    pub redaction: Option<PathBuf>,
+    /// Holder salts file(s); first is the redaction's own.
+    #[arg(long)]
+    pub salts: Vec<PathBuf>,
+    /// Decision file carrying the concealed values (own side).
+    #[arg(long)]
+    pub decision: Option<PathBuf>,
+    /// Linked redaction envelopes for cross-attestation proofs.
+    #[arg(long)]
+    pub linked: Vec<PathBuf>,
+    /// Salts files for linked redactions (positional with --linked).
+    #[arg(long, name = "linked-salts")]
+    pub linked_salts: Vec<PathBuf>,
+    /// Decision files for linked redactions (positional with --linked).
+    #[arg(long, name = "linked-decision")]
+    pub linked_decision: Vec<PathBuf>,
+    /// Fields to reveal (repeatable).
+    #[arg(long)]
+    pub reveal: Vec<String>,
+    /// Opening proofs for concealed fields (repeatable).
+    #[arg(long, name = "prove-open")]
+    pub prove_open: Vec<String>,
+    /// Equality proofs `A=B`; each side `field` (own) or `dh/field` (linked).
+    #[arg(long)]
+    pub dleq: Vec<String>,
+    /// Output package path.
     #[arg(long)]
     pub output: Option<PathBuf>,
 }

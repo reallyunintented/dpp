@@ -460,7 +460,59 @@ accounting and never moves a candidate between buckets.
 was signed. It is not evidence for the rejection, not a causal proof, and
 implementations must never present it as either.
 
-## 12. Frame-origin — read this
+## 12. Selective disclosure: hide fields, prove statements
+
+Sometimes the decision must verify publicly while reasons stay private.
+Concealment is declared **at signing** over a closed field list
+(`rejections[i].reason`, `unresolved[i].note`, `evaluations[i].operation`,
+`execution_context.model_id`):
+
+```bash
+dpp sign --frame frame.dpp.json --select art/P1.diff \
+  --reject art/P2.diff --reason "Vendor embargo details." \
+  --key actor.key --output decision.dpp.json \
+  --conceal 'rejections[0].reason' \
+  --salts-out salts.json --redaction-out redaction.dpp.json
+```
+
+This signs the decision normally and additionally emits a `redaction/v1`
+attestation committing to `SHA256(salt ‖ value)` plus a Pedersen
+commitment per field. `salts.json` holds salts *and* blinding factors —
+treat it like a private key (`0600`, never shared wholesale, never
+committed). A wrong key, a dangling field path, or a substituted manifest
+digest refuses to sign.
+
+The holder exhibits a chosen subset and optionally proves zero-knowledge
+statements (Schnorr openings, cross-attestation DLEQ equality — e.g.
+linking one hidden reason across a pruned parent graph):
+
+```bash
+dpp disclose --redaction redaction.dpp.json --salts salts.json \
+  --decision decision.dpp.json \
+  --reveal 'rejections[0].reason' \
+  --prove-open 'rejections[0].reason' \
+  --output package.json
+
+dpp verify package.json --kind disclosure \
+  --decision decision.dpp.json --frame frame.dpp.json \
+  --artifacts art
+```
+
+Disclosing nothing is valid (the package then proves only the redaction
+attestation). Cross-graph linkage adds `--linked red2.dpp.json
+--linked-salts s2.json --linked-decision d2.dpp.json` with
+`--dleq 'rejections[0].reason=<decision-hash>/rejections[0].reason'`;
+linked redactions verify standalone (signature, binding) without their
+decision graphs — that is the pruning point.
+
+**What the proofs buy — and don't.** An opening proof binds the prover to
+*some* hidden content; a DLEQ proof binds two hidden contents as *equal*.
+Neither reveals anything, and neither proves a hidden parent graph
+verified, a result truthful, or anything causal. Salt reuse across fields,
+low-entropy salts, or leaking `salts.json` destroys hiding completely —
+tooling warns, discipline does the rest.
+
+## 13. Frame-origin — read this
 
 A signed Frame can omit candidates, and no verifier can detect that:
 
@@ -478,7 +530,7 @@ step.
 
 ---
 
-## 13. Key management
+## 14. Key management
 
 | Form | Notes |
 |---|---|
@@ -496,7 +548,7 @@ policy layer above the verifier.
 
 ---
 
-## 14. Machine-readable output
+## 15. Machine-readable output
 
 ```bash
 dpp verify decision.dpp.json --kind decision --frame frame.dpp.json \
@@ -511,7 +563,7 @@ Warnings never flip `valid`. Fields that don't apply (`counts` for frames,
 
 ---
 
-## 15. Troubleshooting
+## 16. Troubleshooting
 
 | Symptom | Likely cause |
 |---|---|
@@ -533,7 +585,7 @@ source files; verification is byte-strict by design.
 
 ---
 
-## 16. Reproducibility
+## 17. Reproducibility
 
 - `--timestamp <unix-seconds>` on `frame`/`approve` overrides wall-clock time
   for fixtures. (`sign` accepts it but never serializes it.)
@@ -543,7 +595,7 @@ source files; verification is byte-strict by design.
   `examples/orchestrated-agent/run.sh`, which diffs fresh output against
   golden files byte-for-byte).
 
-## 17. Command quick reference
+## 18. Command quick reference
 
 ```bash
 dpp keygen  --output <key> [--seed-hex <64hex>] [--type ed25519] [--encrypt]
@@ -570,4 +622,8 @@ dpp frame-propose --policy <f> [--input <f> ...] --candidate <f> ... \
 dpp frame-sign --manifest <f> --key <k> [--artifacts <dir>] --output <f>
 dpp endorse --frame <f> [--artifacts <dir>] [--statement <t>] --key <k>
             [--endorser-type ...] [--timestamp <u>] --output <f>
+dpp disclose --redaction <f> --salts <f> --decision <f>
+            [--linked <f> --linked-salts <f> --linked-decision <f>]
+            [--reveal <field> ...] [--prove-open <field> ...]
+            [--dleq <A=B> ...] --output <f>
 ```

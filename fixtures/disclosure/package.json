@@ -1,0 +1,22 @@
+{
+  "linked": [],
+  "package_version": "dpp-disclosure/1.0",
+  "proofs": [],
+  "redaction": {
+    "payload": "eyJfdHlwZSI6Imh0dHBzOi8vaW4tdG90by5pby9TdGF0ZW1lbnQvdjEiLCJwcmVkaWNhdGUiOnsiY29uY2VhbGVkIjpbeyJjb21taXRtZW50IjoiZmVlYzZhMDlkNWNkOTY0MTBiMmE5ZjMxMGM1ZWQ0MTRjYjRhZDliNmM3MzFjNDQ4ZGEzYmUwYzI3Zjk5M2EwYyIsImRpZ2VzdCI6InNoYTI1NjpkYjM0MWNjNjAyYTJiZWZlMDczOTg5N2VmM2FjYWQ5NjNkYjA1OWRlNWQ0ZjkxZGE5NWEyZWU4ZGMyNTRhN2E1IiwiZmllbGQiOiJyZWplY3Rpb25zWzBdLnJlYXNvbiJ9XSwiZGVjaXNpb25faGFzaCI6InNoYTI1Njo3ZmNlNWQzODlmZGI4N2JiM2M2NTkzZTYxZDM3Nzg4Yzk0NjhkOWE3MWVlY2RjODRkMzQ5NzI3MGIxNWM4ZjI5IiwicmVkYWN0b3IiOnsiaWQiOiJkaWQ6a2V5Ono2TWtqakNuOEExNHRCZ0FOOUhOTTNaZUFIZ2Z6QnFOY0V3YXV6ZE1Yekt4NllTWSIsInR5cGUiOiJhaSJ9LCJ0aW1lc3RhbXAiOjE3ODk1NzkwNTl9LCJwcmVkaWNhdGVUeXBlIjoiaHR0cHM6Ly9naXRodWIuY29tL3JlYWxseXVuaW50ZW5kZWQvZHBwL3ByZWRpY2F0ZS9yZWRhY3Rpb24vdjEiLCJzdWJqZWN0IjpbeyJkaWdlc3QiOnsic2hhMjU2IjoiN2ZjZTVkMzg5ZmRiODdiYjNjNjU5M2U2MWQzNzc4OGM5NDY4ZDlhNzFlZWNkYzg0ZDM0OTcyNzBiMTVjOGYyOSJ9LCJuYW1lIjoiZGVjaXNpb24ifV19",
+    "payloadType": "application/vnd.in-toto+json",
+    "signatures": [
+      {
+        "keyid": "did:key:z6MkjjCn8A14tBgAN9HNM3ZeAHgfzBqNcEwauzdMXzKx6YSY",
+        "sig": "lbJLqVseWn5SW6N1ERabZ8eyLgUcqU89b4JTij05F0cjhTsADdR6vMFdduAzy447Byfvq6Abr3piQk5G7chuDQ=="
+      }
+    ]
+  },
+  "revealed": [
+    {
+      "field": "rejections[0].reason",
+      "salt_hex": "a7032b23c06cfb3df4135c580543cade7acfed1ec9bc858f5b7df6ecb5fa4517",
+      "value": "golden secret reason"
+    }
+  ]
+}

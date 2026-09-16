@@ -171,6 +171,23 @@ fn verify_single_node(raw: &[u8], path: &Path, kind: Kind) -> Result<SingleNode,
             crate::projection::check_subject(&parsed.subject, &expected)?;
             (did, atype, cp.decision_hash.clone(), vec!["subject projection valid"])
         }
+        Kind::Redaction => {
+            let rp = crate::redaction::RedactionPredicate::parse(&parsed.predicate)?;
+            let did = rp.redactor.id.clone();
+            let atype = rp.redactor.actor_type.as_str().to_string();
+            let pubkey = crate::identity::parse_did_key(&did)?;
+            crate::dsse::verify_envelope(&env, &did, &pubkey)?;
+            let canon = crate::canonical::jcs_canonicalize(&stmt.value)?;
+            if canon.as_slice() != env.payload.as_slice() {
+                return Err(VerifyError::CanonicalityError(
+                    "payload is not RFC 8785 canonical".into(),
+                ));
+            }
+            let expected =
+                crate::projection::expected_decision_subject(&rp.decision_hash)?;
+            crate::projection::check_subject(&parsed.subject, &expected)?;
+            (did, atype, rp.decision_hash.clone(), vec!["subject projection valid"])
+        }
     };
 
     let mut ok_lines = vec![
@@ -232,9 +249,10 @@ fn verify_single_node(raw: &[u8], path: &Path, kind: Kind) -> Result<SingleNode,
             },
             predicate_value: Value::Null,
         }),
-        // Endorsements and counterfactuals are never indexed into the
-        // decision graph; their verify_file arms resolve references directly.
-        Kind::Endorsement | Kind::Counterfactual => IndexedNode::Decision(IndexedDecision {
+        // Endorsements, counterfactuals, and redactions are never indexed
+        // into the decision graph; their verify_file arms resolve references
+        // directly.
+        Kind::Endorsement | Kind::Counterfactual | Kind::Redaction => IndexedNode::Decision(IndexedDecision {
             path: path.to_path_buf(),
             decision_hash: content_hash.clone(),
             frame_hash: content_hash.clone(),
@@ -434,8 +452,18 @@ fn counterfactual_predicate_of(
 /// errors); raises only on malformed input / resource limits (exit 2).
 pub fn verify_file(target: &Path, opts: &VerifyOptions) -> Result<Report, VerifyError> {
     let raw = read_limited(target)?;
+    verify_envelope_bytes(&raw, target, opts)
+}
+
+/// Verify already-loaded envelope bytes (e.g. embedded in a disclosure
+/// package). `display` labels diagnostics.
+pub fn verify_envelope_bytes(
+    raw: &[u8],
+    display: &Path,
+    opts: &VerifyOptions,
+) -> Result<Report, VerifyError> {
     // Structural single-node verification first (steps 1–11).
-    let single = verify_single_node(&raw, target, opts.kind).map_err(|e| match e {        VerifyError::SchemaError(_)
+    let single = verify_single_node(raw, display, opts.kind).map_err(|e| match e {        VerifyError::SchemaError(_)
         | VerifyError::CanonicalityError(_)
         | VerifyError::SignatureError(_)
         | VerifyError::IdentityBindingError(_)
@@ -738,7 +766,7 @@ pub fn verify_file(target: &Path, opts: &VerifyOptions) -> Result<Report, Verify
                             single.content_hash, dec_node.decision_hash
                         )));
                     }
-                    let cp = counterfactual_predicate_of(target)?;
+                    let cp = counterfactual_predicate_of(display)?;
                     let frame = graph.frames.get(&dec_node.frame_hash).ok_or_else(|| {
                         VerifyError::FrameBindingError(format!(
                             "missing frame {}",
@@ -759,6 +787,32 @@ pub fn verify_file(target: &Path, opts: &VerifyOptions) -> Result<Report, Verify
                                 cp.result
                             )));
                         }
+                        Ok((None, Some(dec_node.decision_hash.clone()), None, true))
+                    } else {
+                        warnings.push(Warning::new(
+                            "no-artifacts",
+                            "No --artifacts supplied; artifact availability not asserted.".into(),
+                            String::new(),
+                        ));
+                        Ok((None, Some(dec_node.decision_hash.clone()), None, false))
+                    }
+                }
+                Kind::Redaction => {
+                    // Redaction: bind the referenced decision (fully verified
+                    // with its graph). Concealed digests are opaque by design;
+                    // nothing further is checkable at this layer.
+                    let dec_path = opts.decision_path_for_approval.as_ref().ok_or_else(|| {
+                        VerifyError::ParseError("--decision required for redaction".into())
+                    })?;
+                    let dec_node = load_and_verify_decision(dec_path, &graph, &artifacts)?;
+                    if dec_node.decision_hash != single.content_hash {
+                        return Err(VerifyError::HashBindingError(format!(
+                            "redaction references {} but decision hashes to {}",
+                            single.content_hash, dec_node.decision_hash
+                        )));
+                    }
+                    ok_lines.push("redaction binding valid".into());
+                    if artifacts.is_some() {
                         Ok((None, Some(dec_node.decision_hash.clone()), None, true))
                     } else {
                         warnings.push(Warning::new(
@@ -837,6 +891,7 @@ pub fn render_text_report(rep: &Report, ok_lines: &[&str]) -> String {
             Kind::Approval => "Approval",
             Kind::Endorsement => "Endorsement",
             Kind::Counterfactual => "Counterfactual",
+            Kind::Redaction => "Redaction",
         };
         s.push_str(&format!(
             "\n[PASS] DPP {noun} Attestation is authentic and internally consistent.\n"
@@ -941,6 +996,17 @@ pub fn ok_lines_for(kind: Kind) -> Vec<&'static str> {
             "Statement is RFC 8785 canonical",
             "subject projection valid",
             "counterfactual binding valid",
+        ],
+        Kind::Redaction => vec![
+            "DSSE envelope valid",
+            "payload type valid",
+            "in-toto Statement valid",
+            "DPP predicate type valid",
+            "DSSE signature valid",
+            "actor identity matches signing key",
+            "Statement is RFC 8785 canonical",
+            "subject projection valid",
+            "redaction binding valid",
         ],
     }
 }

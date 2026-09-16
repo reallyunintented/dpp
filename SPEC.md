@@ -1904,6 +1904,7 @@ The reference implementation applies the following resolved choices to the froze
 34. Transparency log (§47, `dpp-transparency/1.0`): local append-only JSONL of content hashes with RFC 6962 Merkle inclusion proofs via `dpp transparency anchor|prove|verify|root`. Anchoring requires parseable input but not verification; proofs bind to tree size; exit 1 for not-included/invalid proof. The log gives tamper-evidence and ordering only — file integrity is the operator's job.
 35. External authorities (§48): keyless `dpp frame-propose` emitting a `dpp-manifest/1.0` predicate for a named DID, `dpp frame-sign` requiring key/authority agreement (closed re-hash with `--artifacts`, warned blind signing without), and an additive `frame-endorsement/v1` predicate verified under `--kind endorsement` with the Frame subject projection. Endorsement proves agreement with a hash, never independent key custody.
 36. Counterfactuals (§49, additive `counterfactual/v1`): signed alternate-execution claims (premise candidate + operation, committed result) bound to an exact Decision hash, verified under `--kind counterfactual` with premise closure and result resolution. Emission stays programmatic-only (the §45 CLI ban is reaffirmed); causal-proof labeling is prohibited.
+37. Selective disclosure (§50): salted redaction transport (`redaction/v1` attestation, closed concealable-field list, salts as secret key material) plus Ristretto Schnorr/DLEQ equality proofs over a `dpp-disclosure/1.0` package, verified under `--kind disclosure`. No withheld-subgraph validity proofs, no range proofs; salt reuse or leakage destroys hiding.
 
 ---
 
@@ -2341,3 +2342,124 @@ inspected anything, or — critically — any causal "would have" relationship.
 Implementations MUST NOT label counterfactuals as causal proofs, MUST NOT
 treat them as evidence backing a rejection, and MUST NOT let them satisfy
 accounting. UI text stating otherwise is non-conformant.
+
+---
+
+# 50. Selective Disclosure
+
+A holder exhibits part of a signed decision while keeping the rest
+computationally hidden, and optionally proves zero-knowledge equality
+statements about concealed fields. This section defines a salted-redaction
+transport plus Ristretto Schnorr/DLEQ proofs. It does NOT define withheld-
+subgraph validity proofs (proving a hidden parent graph verifies needs
+SNARK circuits — see §50.5), range proofs, or any third-party ceremony.
+No v1 predicate semantics change; all new types are additive.
+
+## 50.1 Concealable fields (closed list)
+
+Only these decision-predicate locations may be concealed, addressed by
+field path:
+
+```text
+rejections[i].reason
+unresolved[i].note
+evaluations[i].operation
+execution_context.model_id
+```
+
+Approval `reason` follows the identical scheme in a later revision; this
+version scopes concealment to decision predicates.
+
+## 50.2 Redaction attestation
+
+`dpp sign --conceal <field-path> … --salts-out salts.json` signs the
+decision normally and additionally emits a signed `redaction/v1`
+attestation:
+
+```json
+{
+  "predicateType": "https://github.com/reallyunintended/dpp/predicate/redaction/v1",
+  "predicate": {
+    "decision_hash": "sha256:<…>",
+    "redactor": {"id": "did:key:z6Mk…", "type": "ai"},
+    "concealed": [
+      {"field": "rejections[0].reason", "digest": "sha256:<salt‖value>",
+       "commitment": "<64-hex compressed Ristretto>"}
+    ],
+    "timestamp": 1760000000
+  }
+}
+```
+
+- `digest = SHA256(32-byte-salt ‖ UTF-8 field value)`. Salts are 256-bit
+  from a CSPRNG, unique per field, written ONLY to `salts.json` (never into
+  any attestation, log, or error message). `salts.json` is secret key
+  material: owner-only permissions, same handling as private keys.
+- Each concealed entry also carries a Pedersen `commitment`
+  (`C = m·G + r·H` over Ristretto255, §50.4) binding the hidden value to
+  the signature; the matching blinding `r` is stored ONLY in `salts.json`
+  as `blind_hex`. Without the attested commitment, proofs would attest an
+  unbound statement.
+- Field paths MUST resolve against the signed predicate; dangling paths
+  are a usage error and nothing is signed. Duplicate paths are rejected.
+- Subject reuses the decision binding. The redaction attestation verifies
+  under `--kind redaction` like Approval: signature, canonicality, schema,
+  subject, referenced-decision graph verification, hash compare.
+
+## 50.3 Disclosure packages (holder-side)
+
+```bash
+dpp disclose --redaction redaction.dpp.json --salts salts.json \
+  --reveal rejections[0].reason [--dleq rejections[0].reason:evaluations[0].operation] \
+  --output package.json
+```
+
+The package contains the redaction attestation, the revealed
+`(field, salt, value)` triples, and any requested proofs. Verification
+recomputes every revealed digest; unrevealed fields remain salted hashes
+the verifier cannot open. Revealing nothing is valid (empty revelation
+proves only the redaction attestation itself).
+
+Package document (`dpp-disclosure/1.0`): exactly `package_version`,
+`redaction` (embedded envelope), `revealed` (array of
+`{field, salt_hex, value}`), `proofs` (array, possibly empty; §50.4).
+
+## 50.4 Equality proofs (Ristretto Schnorr/DLEQ)
+
+Curve: Ristretto255. Generators: `G` = RISTRETTO_BASEPOINT_POINT,
+`H = hash_to_scalar("dpp-disclosure:v1:H") * G` (nothing-up-my-sleeve,
+test-vectored). Field values map to scalars via SHA-512 hash-to-scalar of
+UTF-8 bytes. Fiat-Shamir challenges are SHA-512 over canonical proof
+transcript bytes. Scalars/r Scalars use SHA-512; nonces MUST be fresh
+CSPRNG output in production (deterministic nonces only in test vectors).
+
+- **Opening proof** (Schnorr): knowledge of `(value, blinding)` with
+  `C = value*G + blinding*H` for the commitment published alongside the
+  concealed digest. Binds the prover to the hidden content without
+  revealing it.
+- **Equality-to-public** (Chaum-Pedersen DLEQ): the committed value equals
+  a published Ristretto point (e.g. a digest mapped into the group),
+  proving "this hidden field equals that public value".
+- **Cross-commitment equality** (DLEQ): two commitments in different
+  attestations hide the same value (e.g. a reason repeated in a parent
+  and child), proving linkage across a pruned graph without revealing
+  either side.
+
+Proof encodings are fixed-size little-endian scalars/points with a
+1-byte tag; exact layouts are test-vectored in `tests/disclosure.rs`.
+`dpp verify --kind disclosure` checks the redaction attestation, all
+revealed digests, and every attached proof.
+
+## 50.5 Explicit limits
+
+- No withheld-subgraph validity proofs: nothing here proves a hidden
+  parent graph verifies. Withhold contents and you withhold their proof;
+  hashes preserve binding, not validity. A SNARK backend (Groth16 with
+  ceremony, or a zkVM against the offline-first ethos) is future work with
+  its own tradeoff document, not a silent extension of this section.
+- No range proofs, no set-membership beyond equality, no key-rotation
+  interaction: salts and blindings are per-field ephemera, unrelated to
+  actor keys.
+- Salt reuse across fields, low-entropy salts, or committing `salts.json`
+  to any shared store destroys hiding completely. Tooling warns; discipline
+  does the rest.

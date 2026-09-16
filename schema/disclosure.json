@@ -1,0 +1,62 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/reallyunintended/dpp/schema/disclosure.json",
+  "$title": "DPP Disclosure Package",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["package_version", "redaction", "revealed", "proofs"],
+  "properties": {
+    "package_version": {"const": "dpp-disclosure/1.0"},
+    "redaction": {"type": "object"},
+    "linked": {"type": "array", "items": {"type": "object"}},
+    "revealed": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["field", "salt_hex", "value"],
+        "properties": {
+          "field": {"type": "string", "minLength": 1},
+          "salt_hex": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+          "value": {"type": "string"}
+        }
+      }
+    },
+    "proofs": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["type"],
+        "properties": {
+          "type": {"type": "string", "enum": ["opening", "equal"]},
+          "field": {"type": "string"},
+          "announce": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+          "s1": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+          "s2": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+          "s3": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+          "a1": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+          "a2": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+          "left": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["decision_hash", "field"],
+            "properties": {
+              "decision_hash": {"type": "string", "pattern": "^sha256:[0-9a-f]{64}$"},
+              "field": {"type": "string"}
+            }
+          },
+          "right": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["decision_hash", "field"],
+            "properties": {
+              "decision_hash": {"type": "string", "pattern": "^sha256:[0-9a-f]{64}$"},
+              "field": {"type": "string"}
+            }
+          }
+        }
+      }
+    }
+  }
+}

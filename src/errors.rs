@@ -65,6 +65,7 @@ pub enum Kind {
     Approval,
     Endorsement,
     Counterfactual,
+    Redaction,
 }
 
 impl Kind {
@@ -80,6 +81,7 @@ impl Kind {
             Self::Counterfactual => {
                 "https://github.com/reallyunintended/dpp/predicate/counterfactual/v1"
             }
+            Self::Redaction => "https://github.com/reallyunintended/dpp/predicate/redaction/v1",
         }
     }
 
@@ -91,6 +93,7 @@ impl Kind {
             Self::Approval => "approval",
             Self::Endorsement => "endorsement",
             Self::Counterfactual => "counterfactual",
+            Self::Redaction => "redaction",
         }
     }
 }
@@ -105,6 +108,7 @@ impl std::str::FromStr for Kind {
             "approval" => Ok(Self::Approval),
             "endorsement" => Ok(Self::Endorsement),
             "counterfactual" => Ok(Self::Counterfactual),
+            "redaction" => Ok(Self::Redaction),
             other => Err(VerifyError::ParseError(format!(
                 "unknown verification kind: {other}"
             ))),

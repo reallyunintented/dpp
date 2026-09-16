@@ -728,10 +728,13 @@ pub struct SignRequest {
     pub actor_type: String,
     pub timestamp: Option<i64>,
     pub output: std::path::PathBuf,
+    pub conceal: Vec<String>,
+    pub salts_out: Option<std::path::PathBuf>,
+    pub redaction_out: Option<std::path::PathBuf>,
 }
 
 pub fn sign_usage() -> &'static str {
-    "usage: dpp sign --frame <file> --select <path> [--reject <path> --reason <text> [--evidence <path> ...]] [--unresolved <path> [--note <text>]] [--parent-decision <file> ...] [--parent <file> ...] [--frame-context <file> ...] [--artifacts <dir>] --key <file> [--actor-type ai|human|system] [--timestamp <u>] --output <file>"
+    "usage: dpp sign --frame <file> --select <path> [--reject <path> --reason <text> [--evidence <path> ...]] [--unresolved <path> [--note <text>]] [--parent-decision <file> ...] [--parent <file> ...] [--frame-context <file> ...] [--artifacts <dir>] --key <file> [--actor-type ai|human|system] [--timestamp <u>] [--conceal <field> ... --salts-out <file> --redaction-out <file>] --output <file>"
 }
 
 /// Parse `dpp sign` argv (without the leading `sign`). Order-sensitive:
@@ -750,6 +753,9 @@ pub fn parse_sign_args(argv: &[String]) -> Result<SignRequest, VerifyError> {
     let mut actor_type = "ai".to_string();
     let mut timestamp: Option<i64> = None;
     let mut output: Option<String> = None;
+    let mut conceal: Vec<String> = vec![];
+    let mut salts_out: Option<String> = None;
+    let mut redaction_out: Option<String> = None;
 
     #[derive(Debug)]
     struct OpenReject {
@@ -827,6 +833,18 @@ pub fn parse_sign_args(argv: &[String]) -> Result<SignRequest, VerifyError> {
             }
             "--output" => {
                 output = Some(need_val(tok, i + 1)?);
+                i += 2;
+            }
+            "--conceal" => {
+                conceal.push(need_val(tok, i + 1)?);
+                i += 2;
+            }
+            "--salts-out" => {
+                salts_out = Some(need_val(tok, i + 1)?);
+                i += 2;
+            }
+            "--redaction-out" => {
+                redaction_out = Some(need_val(tok, i + 1)?);
                 i += 2;
             }
             "--reject" => {
@@ -919,6 +937,17 @@ pub fn parse_sign_args(argv: &[String]) -> Result<SignRequest, VerifyError> {
     let select = select.ok_or_else(|| usage_err("--select is required".into()))?;
     let key = key.ok_or_else(|| usage_err("--key is required".into()))?;
     let output = output.ok_or_else(|| usage_err("--output is required".into()))?;
+    // Redaction outputs travel together: any --conceal requires both files.
+    if !conceal.is_empty() && (salts_out.is_none() || redaction_out.is_none()) {
+        return Err(usage_err(
+            "--conceal requires both --salts-out and --redaction-out".into(),
+        ));
+    }
+    if conceal.is_empty() && (salts_out.is_some() || redaction_out.is_some()) {
+        return Err(usage_err(
+            "--salts-out/--redaction-out require at least one --conceal".into(),
+        ));
+    }
     Ok(SignRequest {
         frame: frame.into(),
         frame_context: frame_context.into_iter().map(Into::into).collect(),
@@ -945,6 +974,9 @@ pub fn parse_sign_args(argv: &[String]) -> Result<SignRequest, VerifyError> {
         actor_type,
         timestamp,
         output: output.into(),
+        conceal,
+        salts_out: salts_out.map(Into::into),
+        redaction_out: redaction_out.map(Into::into),
     })
 }
 
@@ -1002,4 +1034,85 @@ pub fn build_counterfactual(
         predicate,
     );
     sign_statement_bytes(&stmt, key, &did)
+}
+
+/// Build a redaction attestation + salts document for an already-signed
+/// decision predicate. Field paths must resolve (dangling paths refuse);
+/// salts are fresh CSPRNG per field.
+pub fn build_redaction(
+    key: &SigningKey,
+    decision_hash: &str,
+    predicate: &Value,
+    fields: &[String],
+    timestamp: i64,
+) -> Result<(Vec<u8>, Value), VerifyError> {
+    if fields.is_empty() {
+        return Err(VerifyError::ParseError("no fields to conceal".into()));
+    }
+    let did = did_for_signing_key(key);
+    let actor_id = predicate
+        .get("decision_actor")
+        .and_then(|a| a.get("id"))
+        .and_then(Value::as_str)
+        .ok_or_else(|| VerifyError::ParseError("predicate has no decision_actor.id".into()))?;
+    if did != actor_id {
+        return Err(VerifyError::ParseError(
+            "redaction key must match the decision actor".into(),
+        ));
+    }
+    let atype_s = predicate
+        .get("decision_actor")
+        .and_then(|a| a.get("type"))
+        .and_then(Value::as_str)
+        .ok_or_else(|| VerifyError::ParseError("predicate has no decision_actor.type".into()))?;
+    let atype = parse_actor_type(atype_s)?;
+    let mut paths: Vec<crate::redaction::FieldPath> = fields
+        .iter()
+        .map(|f| crate::redaction::parse_field_path(f))
+        .collect::<Result<_, _>>()?;
+    paths.sort_by(|a, b| a.canonical().cmp(&b.canonical()));
+    paths.dedup_by(|a, b| a.canonical() == b.canonical());
+    if paths.len() != fields.len() {
+        return Err(VerifyError::ParseError("duplicate --conceal field".into()));
+    }
+    let mut concealed = Vec::with_capacity(paths.len());
+    let mut salts = Vec::with_capacity(paths.len());
+    for p in &paths {
+        let value = crate::redaction::resolve_field(predicate, p)?;
+        let salt = crate::crypto::random_bytes32();
+        let digest = crate::redaction::concealment_digest(&salt, &value);
+        // Pedersen commitment binding the hidden value to the signature;
+        // the blinding stays in salts.json so the holder can open/prove.
+        let blinding_bytes = crate::crypto::random_bytes32();
+        let blinding = curve25519_dalek::scalar::Scalar::from_bytes_mod_order(blinding_bytes);
+        let commitment = crate::zk::commit(&crate::zk::value_scalar(&value), &blinding);
+        let mut hex = String::with_capacity(64);
+        for b in salt {
+            hex.push_str(&format!("{b:02x}"));
+        }
+        let mut blind_hex = String::with_capacity(64);
+        for b in blinding_bytes {
+            blind_hex.push_str(&format!("{b:02x}"));
+        }
+        concealed.push(json!({
+            "field": p.canonical(),
+            "digest": digest,
+            "commitment": crate::zk::encode_commitment(&commitment),
+        }));
+        salts.push(json!({"field": p.canonical(), "salt_hex": hex, "blind_hex": blind_hex}));
+    }
+    let mut red_pred = json!({
+        "decision_hash": decision_hash,
+        "redactor": {"id": did, "type": atype},
+        "concealed": concealed,
+        "timestamp": timestamp,
+    });
+    crate::sign::sort_predicate_arrays(&mut red_pred);
+    // NOTE: sort_predicate_arrays only sorts known DPP arrays; concealed is
+    // already field-sorted above. Validate strictly.
+    crate::redaction::RedactionPredicate::parse(&red_pred)?;
+    let subject = crate::projection::expected_decision_subject(decision_hash)?;
+    let stmt = build_statement(crate::redaction::PREDICATE_TYPE, subject, red_pred);
+    let env = sign_statement_bytes(&stmt, key, &did)?;
+    Ok((env, json!({"salts": salts})))
 }

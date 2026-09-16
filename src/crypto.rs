@@ -37,6 +37,14 @@ pub fn digest_file(path: &Path) -> Result<String, VerifyError> {
     Ok(format!("sha256:{}", sha256_file(path)?))
 }
 
+/// 32 CSPRNG bytes (salts, nonces). Panics only if the OS RNG fails;
+/// randomness failure must never yield weak bytes.
+pub fn random_bytes32() -> [u8; 32] {
+    let mut out = [0u8; 32];
+    getrandom::getrandom(&mut out).expect("OS RNG failure");
+    out
+}
+
 pub fn is_regular_file(path: &Path) -> bool {
     std::fs::symlink_metadata(path)
         .is_ok_and(|m| m.is_file())
