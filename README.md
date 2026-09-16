@@ -43,7 +43,9 @@ Organizational acceptance gates (max unresolved, mandatory evidence, human
 sign-off) are enforced by `dpp policy`, a separate command layered above
 verification — see SPEC §46 and `GUIDE.md` §8. Verification itself stays
 purely cryptographic. Trust rules (authorized DIDs, inline roles, approval
-quorum over repeatable `--approval`) are `dpp-policy/1.1`, also §8.
+quorum over repeatable `--approval`) are `dpp-policy/1.1`, also §8. Optional
+timestamping of content hashes in a local Merkle transparency log
+(`dpp transparency`) is §9.
 
 Tested toolchain:
 

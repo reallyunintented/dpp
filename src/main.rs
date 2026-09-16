@@ -18,6 +18,7 @@ fn main() -> ExitCode {
         Command::Approve(args) => run_approve(args),
         Command::Keygen(args) => run_keygen(args),
         Command::Policy(args) => run_policy(args),
+        Command::Transparency(args) => run_transparency(args),
     }
 }
 
@@ -557,4 +558,300 @@ fn emit_policy_verdict(
         }
         ExitCode::from(3)
     }
+}
+
+// --- transparency (SPEC §47: local Merkle log; anchoring is not verification) ---
+
+/// Content hash + kind for an attestation file. Kind is inferred from the
+/// authenticated predicateType; approvals carry no content hash of their own.
+fn anchor_hash_of(path: &std::path::Path) -> Result<(String, String), VerifyError> {
+    let raw = std::fs::read(path)
+        .map_err(|e| VerifyError::ParseError(format!("cannot read {}: {e}", path.display())))?;
+    let env = dpp::dsse::parse_envelope(&raw)?;
+    let stmt = dpp::canonical::parse_strict_statement(&env.payload)?;
+    let parsed = dpp::intoto::parse_statement(&stmt.value)?;
+    if parsed.predicate_type == dpp::frame::PREDICATE_TYPE {
+        Ok((dpp::frame::frame_hash(&parsed.predicate)?, "frame".to_string()))
+    } else if parsed.predicate_type == dpp::decision::PREDICATE_TYPE {
+        Ok((
+            dpp::decision::decision_hash(&parsed.predicate)?,
+            "decision".to_string(),
+        ))
+    } else {
+        Err(VerifyError::ParseError(
+            "approvals carry no content hash; anchor the referenced decision".into(),
+        ))
+    }
+}
+
+fn run_transparency(args: dpp::cli::TransparencyArgs) -> ExitCode {
+    use dpp::cli::TransparencyCmd;
+    match args.command {
+        TransparencyCmd::Anchor(a) => run_anchor(a),
+        TransparencyCmd::Prove(a) => run_prove(a),
+        TransparencyCmd::Verify(a) => run_verify_inclusion(a),
+        TransparencyCmd::Root(a) => run_log_root(a),
+    }
+}
+
+fn run_anchor(args: dpp::cli::TransparencyAnchorArgs) -> ExitCode {
+    let log = match args.log {
+        Some(p) => p,
+        None => return cli_fail("--log is required"),
+    };
+    let (hash, kind) = match (args.attestation, args.hash) {
+        (Some(_), Some(_)) => return cli_fail("exactly one of --attestation/--hash"),
+        (None, None) => return cli_fail("exactly one of --attestation/--hash"),
+        (Some(f), _) => match anchor_hash_of(&f) {
+            Ok((h, k)) => {
+                if let Some(want) = args.kind {
+                    if want != k {
+                        return cli_fail(&format!(
+                            "--kind {want} does not match attestation kind {k}"
+                        ));
+                    }
+                }
+                (h, k)
+            }
+            Err(e) => {
+                let _ = writeln!(std::io::stderr(), "[FAIL] {e}");
+                return ExitCode::from(e.exit_code() as u8);
+            }
+        },
+        (None, Some(h)) => {
+            if !dpp::model::is_digest_str(&h) {
+                return cli_fail("--hash must be sha256:<64-lowercase-hex>");
+            }
+            match args.kind.as_deref() {
+                Some("frame") | Some("decision") => (h, args.kind.unwrap()),
+                _ => return cli_fail("--kind frame|decision is required with --hash"),
+            }
+        }
+    };
+    let timestamp = match args.timestamp {
+        Some(t) if t >= 0 => t,
+        Some(_) => return cli_fail("--timestamp must be non-negative"),
+        None => dpp::sign::current_timestamp(),
+    };
+    match dpp::transparency::append_entry(&log, &hash, &kind, timestamp) {
+        Ok(entry) => {
+            let _ = writeln!(
+                std::io::stderr(),
+                "[OK] anchored {hash} at index {}",
+                entry.index
+            );
+            ExitCode::from(0)
+        }
+        Err(e) => {
+            let _ = writeln!(std::io::stderr(), "[FAIL] {e}");
+            ExitCode::from(e.exit_code() as u8)
+        }
+    }
+}
+
+fn log_leaves(entries: &[dpp::transparency::Entry]) -> Result<Vec<[u8; 32]>, VerifyError> {
+    entries.iter().map(dpp::transparency::leaf_hash).collect()
+}
+
+fn run_prove(args: dpp::cli::TransparencyProveArgs) -> ExitCode {
+    let log = match args.log {
+        Some(p) => p,
+        None => return cli_fail("--log is required"),
+    };
+    let hash = match args.hash {
+        Some(h) if dpp::model::is_digest_str(&h) => h,
+        _ => return cli_fail("--hash must be sha256:<64-lowercase-hex>"),
+    };
+    let output = match args.output {
+        Some(p) => p,
+        None => return cli_fail("--output is required"),
+    };
+    let entries = match dpp::transparency::read_log(&log) {
+        Ok(e) => e,
+        Err(e) => {
+            let _ = writeln!(std::io::stderr(), "[FAIL] {e}");
+            return ExitCode::from(e.exit_code() as u8);
+        }
+    };
+    let Some(pos) = entries.iter().position(|e| e.hash == hash) else {
+        let _ = writeln!(std::io::stderr(), "[FAIL] hash not anchored in log");
+        return ExitCode::from(1);
+    };
+    let leaves = match log_leaves(&entries) {
+        Ok(l) => l,
+        Err(e) => {
+            let _ = writeln!(std::io::stderr(), "[FAIL] {e}");
+            return ExitCode::from(1);
+        }
+    };
+    let root = dpp::transparency::tree_root(&leaves).expect("non-empty log");
+    let siblings = match dpp::transparency::inclusion_proof(&leaves, pos) {
+        Ok(s) => s,
+        Err(e) => {
+            let _ = writeln!(std::io::stderr(), "[FAIL] {e}");
+            return ExitCode::from(1);
+        }
+    };
+    let proof = dpp::transparency::Proof {
+        leaf_index: pos as u64,
+        tree_size: entries.len() as u64,
+        root: dpp::transparency::prefixed_digest(&root),
+        siblings: siblings
+            .iter()
+            .map(|s| {
+                let mut hex = String::with_capacity(64);
+                for b in s {
+                    hex.push_str(&format!("{b:02x}"));
+                }
+                hex
+            })
+            .collect(),
+    };
+    let doc = dpp::transparency::render_proof(&proof);
+    if std::fs::write(&output, serde_json::to_vec_pretty(&doc).unwrap()).is_err() {
+        return cli_fail("cannot write proof");
+    }
+    let _ = writeln!(std::io::stderr(), "[OK] proof for index {pos} written.");
+    ExitCode::from(0)
+}
+
+fn run_verify_inclusion(args: dpp::cli::TransparencyVerifyArgs) -> ExitCode {
+    let log = match args.log {
+        Some(p) => p,
+        None => return cli_fail("--log is required"),
+    };
+    let hash = match args.hash {
+        Some(h) if dpp::model::is_digest_str(&h) => h,
+        _ => return cli_fail("--hash must be sha256:<64-lowercase-hex>"),
+    };
+    let entries = match dpp::transparency::read_log(&log) {
+        Ok(e) => e,
+        Err(e) => {
+            let _ = writeln!(std::io::stderr(), "[FAIL] {e}");
+            return ExitCode::from(e.exit_code() as u8);
+        }
+    };
+    let Some(entry) = entries.iter().find(|e| e.hash == hash) else {
+        let _ = writeln!(std::io::stderr(), "[FAIL] hash not anchored in log");
+        return ExitCode::from(1);
+    };
+    if let Some(proof_path) = args.proof {
+        let raw = match std::fs::read(&proof_path) {
+            Ok(b) => b,
+            Err(e) => return cli_fail(&format!("cannot read proof: {e}")),
+        };
+        let text = match std::str::from_utf8(&raw) {
+            Ok(t) => t,
+            Err(_) => return cli_fail("proof is not valid UTF-8"),
+        };
+        if dpp::canonical::check_no_duplicates(text).is_err() {
+            return cli_fail("proof has duplicate properties");
+        }
+        let value: serde_json::Value = match serde_json::from_str(text) {
+            Ok(v) => v,
+            Err(e) => return cli_fail(&format!("proof is not valid JSON: {e}")),
+        };
+        let proof = match dpp::transparency::parse_proof(&value) {
+            Ok(p) => p,
+            Err(e) => {
+                let _ = writeln!(std::io::stderr(), "[FAIL] {e}");
+                return ExitCode::from(e.exit_code() as u8);
+            }
+        };
+        if proof.tree_size != entries.len() as u64 {
+            let _ = writeln!(
+                std::io::stderr(),
+                "[FAIL] stale proof: log now holds {} entries; regenerate",
+                entries.len()
+            );
+            return ExitCode::from(1);
+        }
+        let Some(indexed) = entries.get(proof.leaf_index as usize) else {
+            let _ = writeln!(std::io::stderr(), "[FAIL] proof index out of range");
+            return ExitCode::from(1);
+        };
+        if indexed.hash != hash {
+            let _ = writeln!(std::io::stderr(), "[FAIL] proof is for a different hash");
+            return ExitCode::from(1);
+        }
+        let leaf = match dpp::transparency::leaf_hash(indexed) {
+            Ok(l) => l,
+            Err(e) => {
+                let _ = writeln!(std::io::stderr(), "[FAIL] {e}");
+                return ExitCode::from(1);
+            }
+        };
+        let mut sibs = Vec::with_capacity(proof.siblings.len());
+        for s in &proof.siblings {
+            match dpp::transparency::decode_sibling_hex(s) {
+                Ok(b) => sibs.push(b),
+                Err(_) => {
+                    let _ = writeln!(std::io::stderr(), "[FAIL] bad proof hex");
+                    return ExitCode::from(1);
+                }
+            }
+        }
+        let expected = match dpp::transparency::decode_root(&proof.root) {
+            Ok(b) => b,
+            Err(_) => {
+                let _ = writeln!(std::io::stderr(), "[FAIL] bad proof root");
+                return ExitCode::from(1);
+            }
+        };
+        if !dpp::transparency::verify_proof_path(&leaf, proof.leaf_index, proof.tree_size, &sibs, &expected) {
+            let _ = writeln!(std::io::stderr(), "[FAIL] inclusion proof invalid");
+            return ExitCode::from(1);
+        }
+        // Proof root must equal the recomputed current root.
+        let leaves = match log_leaves(&entries) {
+            Ok(l) => l,
+            Err(e) => {
+                let _ = writeln!(std::io::stderr(), "[FAIL] {e}");
+                return ExitCode::from(1);
+            }
+        };
+        let current = dpp::transparency::tree_root(&leaves).expect("non-empty log");
+        if current != expected {
+            let _ = writeln!(std::io::stderr(), "[FAIL] proof root differs from log root");
+            return ExitCode::from(1);
+        }
+    }
+    let _ = writeln!(
+        std::io::stderr(),
+        "[OK] {hash} anchored at index {}",
+        entry.index
+    );
+    ExitCode::from(0)
+}
+
+fn run_log_root(args: dpp::cli::TransparencyRootArgs) -> ExitCode {
+    let log = match args.log {
+        Some(p) => p,
+        None => return cli_fail("--log is required"),
+    };
+    let entries = match dpp::transparency::read_log(&log) {
+        Ok(e) => e,
+        Err(e) => {
+            let _ = writeln!(std::io::stderr(), "[FAIL] {e}");
+            return ExitCode::from(e.exit_code() as u8);
+        }
+    };
+    if entries.is_empty() {
+        println!("empty log (0 entries, no root)");
+        return ExitCode::from(0);
+    }
+    let leaves = match log_leaves(&entries) {
+        Ok(l) => l,
+        Err(e) => {
+            let _ = writeln!(std::io::stderr(), "[FAIL] {e}");
+            return ExitCode::from(1);
+        }
+    };
+    let root = dpp::transparency::tree_root(&leaves).expect("non-empty log");
+    println!(
+        "root {} size {}",
+        dpp::transparency::prefixed_digest(&root),
+        entries.len()
+    );
+    ExitCode::from(0)
 }

@@ -1,4 +1,4 @@
-use clap::{Parser, Subcommand};
+use clap::{Args, Parser, Subcommand};
 use std::path::PathBuf;
 
 #[derive(Debug, Parser)]
@@ -20,6 +20,8 @@ pub enum Command {
     Keygen(KeygenArgs),
     /// Evaluate an organizational policy over a verified Decision.
     Policy(PolicyArgs),
+    /// Anchor attestation hashes in a local transparency log.
+    Transparency(TransparencyArgs),
     // NOTE: `dpp sign` uses an order-sensitive reject-scope grammar and is
     // parsed manually (see sign::parse_sign_args); main() intercepts it
     // before clap.
@@ -151,4 +153,74 @@ pub struct PolicyArgs {
     /// Output format: text | json.
     #[arg(long, default_value = "text")]
     pub format: String,
+}
+
+#[derive(Debug, Args)]
+pub struct TransparencyArgs {
+    #[command(subcommand)]
+    pub command: TransparencyCmd,
+}
+
+#[derive(Debug, Subcommand)]
+pub enum TransparencyCmd {
+    /// Append an attestation content hash to the log.
+    Anchor(TransparencyAnchorArgs),
+    /// Emit an inclusion proof for an anchored hash.
+    Prove(TransparencyProveArgs),
+    /// Check a hash is included (optionally against a proof document).
+    Verify(TransparencyVerifyArgs),
+    /// Print the current log root and size.
+    Root(TransparencyRootArgs),
+}
+
+#[derive(Debug, Args)]
+pub struct TransparencyAnchorArgs {
+    /// Transparency log file (created if absent).
+    #[arg(long)]
+    pub log: Option<PathBuf>,
+    /// Attestation file whose content hash is anchored (kind inferred).
+    #[arg(long)]
+    pub attestation: Option<PathBuf>,
+    /// Raw content hash to anchor (exactly one of --attestation/--hash).
+    #[arg(long)]
+    pub hash: Option<String>,
+    /// Entry kind; required with --hash, inferred from --attestation.
+    #[arg(long)]
+    pub kind: Option<String>,
+    /// Unix timestamp override (default: now).
+    #[arg(long)]
+    pub timestamp: Option<i64>,
+}
+
+#[derive(Debug, Args)]
+pub struct TransparencyProveArgs {
+    /// Transparency log file.
+    #[arg(long)]
+    pub log: Option<PathBuf>,
+    /// Anchored content hash.
+    #[arg(long)]
+    pub hash: Option<String>,
+    /// Output proof path.
+    #[arg(long)]
+    pub output: Option<PathBuf>,
+}
+
+#[derive(Debug, Args)]
+pub struct TransparencyVerifyArgs {
+    /// Transparency log file.
+    #[arg(long)]
+    pub log: Option<PathBuf>,
+    /// Content hash to check.
+    #[arg(long)]
+    pub hash: Option<String>,
+    /// Proof document (regenerate after further appends).
+    #[arg(long)]
+    pub proof: Option<PathBuf>,
+}
+
+#[derive(Debug, Args)]
+pub struct TransparencyRootArgs {
+    /// Transparency log file.
+    #[arg(long)]
+    pub log: Option<PathBuf>,
 }

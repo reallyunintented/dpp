@@ -1,0 +1,18 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/reallyunintended/dpp/schema/transparency-proof.json",
+  "$title": "DPP Transparency Inclusion Proof",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["proof_version", "leaf_index", "tree_size", "root", "siblings"],
+  "properties": {
+    "proof_version": {"const": "dpp-proof/1.0"},
+    "leaf_index": {"type": "integer", "minimum": 0},
+    "tree_size": {"type": "integer", "minimum": 1},
+    "root": {"type": "string", "pattern": "^sha256:[0-9a-f]{64}$"},
+    "siblings": {
+      "type": "array",
+      "items": {"type": "string", "pattern": "^[0-9a-f]{64}$"}
+    }
+  }
+}

@@ -1,0 +1,9 @@
+{
+  "leaf_index": 2,
+  "proof_version": "dpp-proof/1.0",
+  "root": "sha256:97862235766e926d5fe088d3c1c1ae36d028a907ac289bade3db79a60da731a6",
+  "siblings": [
+    "485e1ff3746c4966a70a0775e6cdbece6426a142481a9731a4836ebe8c3871f7"
+  ],
+  "tree_size": 3
+}

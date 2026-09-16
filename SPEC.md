@@ -1901,6 +1901,7 @@ The reference implementation applies the following resolved choices to the froze
 31. `--kind` / authenticated `predicateType` mismatch (§35 case 48) was ambiguous between §30 (verification failure) and the §35 CLI table (usage error, exit 2). Resolved per §45 in favor of the explicit table: the library reports a structured kind-mismatch failure and the CLI maps it to exit code 2, since the caller selected the wrong validation profile for the file. Predicate semantics are unchanged.
 32. The `dpp policy` command (§46) is layered strictly above verification: it reuses the verifier's verdict unchanged, adds exit code 3 for rule violations, and defines exactly three rules (`max_unresolved`, `require_evidence_for_rejections`, `require_human_approval`, the last binary with no recency check). Trust policies remain future work.
 33. Trust extension (§46.5, `dpp-policy/1.1`): authorized authority/actor/parent DID lists, inline role bindings matched against transitive parent + approval actors, and DID-distinct approval quorum over repeatable `--approval`. Parsers accept `1.0` (three-rule files unchanged) and `1.1`; trust fields under `1.0` are a parse error. Transitive closure is by content hash; unreferenced supplied files never count.
+34. Transparency log (§47, `dpp-transparency/1.0`): local append-only JSONL of content hashes with RFC 6962 Merkle inclusion proofs via `dpp transparency anchor|prove|verify|root`. Anchoring requires parseable input but not verification; proofs bind to tree size; exit 1 for not-included/invalid proof. The log gives tamper-evidence and ordering only — file integrity is the operator's job.
 
 ---
 
@@ -2099,3 +2100,75 @@ Violation codes: `unauthorized-frame-authority`,
 `unauthorized-decision-actor`, `unauthorized-parent-actor`,
 `missing-specialist-role`, `approval-quorum-unmet`. Exit code stays 3;
 §46.1–46.4 apply unchanged.
+
+---
+
+# 47. Transparency Log
+
+An optional, local, append-only log that timestamps *which content hashes
+existed at which log positions*. It provides tamper-evidence and ordering
+for anchored hashes. It does NOT provide third-party trust: log-file
+integrity is the operator's job, and anchoring a hash says nothing about
+whether the attestation behind it verified.
+
+## 47.1 Log file
+
+`dpp-transparency/1.0`. One JSON object per line (JSONL), indexes dense
+from 0 with no gaps:
+
+```json
+{"index": 0, "hash": "sha256:<attestation content hash>", "kind": "decision", "timestamp": 1760000000}
+```
+
+- `hash` is a Frame or Decision *content* hash (`sha256:<hex>`), stable
+  across re-enveloping. `kind` is `frame` or `decision`. `timestamp` is
+  asserted Unix seconds (same caveats as attestation timestamps).
+- Lines are parsed strictly: valid UTF-8, duplicate properties rejected,
+  unknown fields rejected, `index` MUST equal the line number.
+- Resource caps: implementations refuse logs beyond their entry-count and
+  file-size limits instead of reading unbounded input.
+
+## 47.2 Merkle construction (RFC 6962 style)
+
+- Entry bytes: JCS canonical form of the entry object.
+- Leaf: `SHA256(0x00 ‖ entry_bytes)`.
+- Node: `SHA256(0x01 ‖ left ‖ right)`; an odd node is promoted unchanged.
+- The tree root and size identify a log state. No new primitives; domain
+  separation follows RFC 6962 §2.1.
+
+## 47.3 Commands
+
+```bash
+dpp transparency anchor --log log.jsonl (--attestation f.dpp.json | --hash sha256:…) [--kind frame|decision] [--timestamp u]
+dpp transparency prove   --log log.jsonl --hash sha256:… --output proof.json
+dpp transparency verify  --log log.jsonl --hash sha256:… [--proof proof.json]
+dpp transparency root    --log log.jsonl
+```
+
+- `anchor` requires a parseable envelope (unparseable input is a usage
+  error) but deliberately does NOT require full verification: timestamping
+  a claim and judging it stay separate operations. Anchoring an already
+  anchored hash appends a new entry; history is the point.
+- `prove` emits `{leaf_index, tree_size, root, siblings[]}` where siblings
+  run leaf-to-root. `verify` recomputes the tree, checks leaf inclusion,
+  and additionally checks the proof path when supplied.
+- Proofs bind to a tree size: after further appends the caller regenerates
+  the proof. Stale-size proofs fail verification.
+- Exit codes: `0` success/included · `1` not-included or proof invalid ·
+  `2` usage, malformed input, or resource-limit refusal.
+
+## 47.4 Proof document (`dpp-proof/1.0`)
+
+```json
+{
+  "proof_version": "dpp-proof/1.0",
+  "leaf_index": 1,
+  "tree_size": 3,
+  "root": "sha256:<hex>",
+  "siblings": ["sha256:<hex>", "sha256:<hex>"]
+}
+```
+
+Sibling hashes are bare 64-hex (fixed 32 bytes); `root` uses the DPP
+`sha256:` form. Parsed strictly like every other document in this
+specification.

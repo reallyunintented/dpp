@@ -360,7 +360,35 @@ dpp policy --decision d4.dpp.json --frame frame.dpp.json \
   `fixtures/policy/trust-strict.json`, evaluated against the multi-agent
   goldens in CI.
 
-## 9. Frame-origin — read this
+## 9. Transparency log: `dpp transparency`
+
+An optional local append-only log that timestamps *which content hashes
+existed at which positions*, with Merkle inclusion proofs:
+
+```bash
+dpp transparency anchor --log log.jsonl --attestation decision.dpp.json
+# [OK] anchored sha256:<…> at index 0
+
+dpp transparency prove --log log.jsonl --hash sha256:<…> --output proof.json
+dpp transparency verify --log log.jsonl --hash sha256:<…> --proof proof.json
+dpp transparency root --log log.jsonl
+# root sha256:<…> size 3
+```
+
+- Anchoring requires a *parseable* envelope but deliberately not a *valid*
+  one: timestamping a claim and judging it are separate operations.
+  Approvals carry no content hash — anchor the decision instead. You can
+  also anchor a raw hash (`--hash sha256:… --kind frame|decision`).
+- Proofs bind to a tree size: after further appends, regenerate the proof;
+  stale proofs fail. Exit codes: `0` included · `1` not-included or
+  proof-invalid · `2` usage/malformed.
+- **Trust model, stated plainly:** the log gives tamper-evidence *against a
+  pinned root or proof*, plus ordering. A log checked only against itself
+  cannot detect a value-level rewrite (the rewritten file is self-consistent)
+  — keep proofs/roots somewhere the log operator cannot rewrite, or this is
+  just an ordered notebook. File integrity remains the operator's job.
+
+## 10. Frame-origin — read this
 
 A signed Frame can omit candidates, and no verifier can detect that:
 
@@ -378,7 +406,7 @@ step.
 
 ---
 
-## 10. Key management
+## 11. Key management
 
 | Form | Notes |
 |---|---|
@@ -396,7 +424,7 @@ policy layer above the verifier.
 
 ---
 
-## 11. Machine-readable output
+## 12. Machine-readable output
 
 ```bash
 dpp verify decision.dpp.json --kind decision --frame frame.dpp.json \
@@ -411,7 +439,7 @@ Warnings never flip `valid`. Fields that don't apply (`counts` for frames,
 
 ---
 
-## 12. Troubleshooting
+## 13. Troubleshooting
 
 | Symptom | Likely cause |
 |---|---|
@@ -433,7 +461,7 @@ source files; verification is byte-strict by design.
 
 ---
 
-## 13. Reproducibility
+## 14. Reproducibility
 
 - `--timestamp <unix-seconds>` on `frame`/`approve` overrides wall-clock time
   for fixtures. (`sign` accepts it but never serializes it.)
@@ -443,7 +471,7 @@ source files; verification is byte-strict by design.
   `examples/orchestrated-agent/run.sh`, which diffs fresh output against
   golden files byte-for-byte).
 
-## 14. Command quick reference
+## 15. Command quick reference
 
 ```bash
 dpp keygen  --output <key> [--seed-hex <64hex>] [--type ed25519] [--encrypt]
@@ -458,6 +486,10 @@ dpp verify  <file> --kind frame|decision|approval [--frame <f> ...]
             [--frame-context <f> ...] [--parent <f> ...]
             [--decision <f>] [--artifacts <dir>] [--format text|json]
 dpp policy  --decision <f> [--frame <f> ...] [--parent <f> ...]
-            [--artifacts <dir>] --policy <f> [--approval <f>]
+            [--artifacts <dir>] --policy <f> [--approval <f> ...]
             [--format text|json]
+dpp transparency anchor --log <f> (--attestation <f> | --hash <h> --kind ...)
+dpp transparency prove --log <f> --hash <h> --output <f>
+dpp transparency verify --log <f> --hash <h> [--proof <f>]
+dpp transparency root --log <f>
 ```

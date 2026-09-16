@@ -13,4 +13,5 @@ pub mod model;
 pub mod policy;
 pub mod projection;
 pub mod sign;
+pub mod transparency;
 pub mod verify;
