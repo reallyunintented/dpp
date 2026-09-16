@@ -63,6 +63,7 @@ pub enum Kind {
     Frame,
     Decision,
     Approval,
+    Endorsement,
 }
 
 impl Kind {
@@ -72,6 +73,9 @@ impl Kind {
             Self::Frame => "https://github.com/reallyunintended/dpp/predicate/frame/v1",
             Self::Decision => "https://github.com/reallyunintended/dpp/predicate/decision/v1",
             Self::Approval => "https://github.com/reallyunintended/dpp/predicate/approval/v1",
+            Self::Endorsement => {
+                "https://github.com/reallyunintended/dpp/predicate/frame-endorsement/v1"
+            }
         }
     }
 
@@ -81,6 +85,7 @@ impl Kind {
             Self::Frame => "frame",
             Self::Decision => "decision",
             Self::Approval => "approval",
+            Self::Endorsement => "endorsement",
         }
     }
 }
@@ -93,6 +98,7 @@ impl std::str::FromStr for Kind {
             "frame" => Ok(Self::Frame),
             "decision" => Ok(Self::Decision),
             "approval" => Ok(Self::Approval),
+            "endorsement" => Ok(Self::Endorsement),
             other => Err(VerifyError::ParseError(format!(
                 "unknown verification kind: {other}"
             ))),

@@ -19,6 +19,9 @@ fn main() -> ExitCode {
         Command::Keygen(args) => run_keygen(args),
         Command::Policy(args) => run_policy(args),
         Command::Transparency(args) => run_transparency(args),
+        Command::FramePropose(args) => run_frame_propose(args),
+        Command::FrameSign(args) => run_frame_sign(args),
+        Command::Endorse(args) => run_endorse(args),
     }
 }
 
@@ -854,4 +857,188 @@ fn run_log_root(args: dpp::cli::TransparencyRootArgs) -> ExitCode {
         entries.len()
     );
     ExitCode::from(0)
+}
+
+// --- external authorities (SPEC §48) ---
+
+fn run_frame_propose(args: dpp::cli::FrameProposeArgs) -> ExitCode {
+    let policy = match args.policy {
+        Some(p) => p,
+        None => return cli_fail("--policy is required"),
+    };
+    let authority_did = match args.authority_did {
+        Some(d) => d,
+        None => return cli_fail("--authority-did is required"),
+    };
+    let output = match args.output {
+        Some(p) => p,
+        None => return cli_fail("--output is required"),
+    };
+    if !["system", "ai", "human"].contains(&args.authority_type.as_str()) {
+        return cli_fail("--authority-type must be system|ai|human");
+    }
+    if args.candidate.is_empty() {
+        return cli_fail("at least one --candidate is required");
+    }
+    let timestamp = match args.timestamp {
+        Some(t) if t >= 0 => t,
+        Some(_) => return cli_fail("--timestamp must be non-negative"),
+        None => dpp::sign::current_timestamp(),
+    };
+    match dpp::manifest::propose_manifest(
+        &policy,
+        &args.input,
+        &args.candidate,
+        &authority_did,
+        &args.authority_type,
+        timestamp,
+    ) {
+        Ok((predicate, files)) => {
+            let doc = dpp::manifest::render_manifest(&predicate, &files);
+            let bytes = match dpp::canonical::jcs_canonicalize(&doc) {
+                Ok(b) => b,
+                Err(e) => return cli_fail(&e.to_string()),
+            };
+            if std::fs::write(&output, &bytes).is_err() {
+                return cli_fail("cannot write manifest");
+            }
+            let _ = writeln!(
+                std::io::stderr(),
+                "[OK] manifest proposed for authority {authority_did}"
+            );
+            ExitCode::from(0)
+        }
+        Err(e) => cli_fail(&e.to_string()),
+    }
+}
+
+fn run_frame_sign(args: dpp::cli::FrameSignArgs) -> ExitCode {
+    let manifest_path = match args.manifest {
+        Some(p) => p,
+        None => return cli_fail("--manifest is required"),
+    };
+    let key_path = match args.key {
+        Some(p) => p,
+        None => return cli_fail("--key is required"),
+    };
+    let output = match args.output {
+        Some(p) => p,
+        None => return cli_fail("--output is required"),
+    };
+    let key = match dpp::sign::load_signing_key(&key_path) {
+        Ok(k) => k,
+        Err(e) => return cli_fail(&e.to_string()),
+    };
+    let (predicate, files) = match dpp::manifest::load_manifest_file(&manifest_path) {
+        Ok(m) => m,
+        Err(e) => return cli_fail(&e.to_string()),
+    };
+    let mut warned = false;
+    let mut warn = |m: String| {
+        warned = true;
+        let _ = writeln!(std::io::stderr(), "[WARN] {m}");
+    };
+    match dpp::manifest::sign_manifest(&key, &predicate, &files, args.artifacts.as_deref(), &mut warn) {
+        Ok((env, fh)) => {
+            if std::fs::write(&output, &env).is_err() {
+                return cli_fail("cannot write output");
+            }
+            let _ = writeln!(std::io::stderr(), "[OK] frame signed: {fh}");
+            let _ = warned;
+            ExitCode::from(0)
+        }
+        Err(e) => cli_fail(&e.to_string()),
+    }
+}
+
+fn run_endorse(args: dpp::cli::EndorseArgs) -> ExitCode {
+    let frame_path = match args.frame {
+        Some(p) => p,
+        None => return cli_fail("--frame is required"),
+    };
+    let key_path = match args.key {
+        Some(p) => p,
+        None => return cli_fail("--key is required"),
+    };
+    let output = match args.output {
+        Some(p) => p,
+        None => return cli_fail("--output is required"),
+    };
+    if !["human", "ai", "system"].contains(&args.endorser_type.as_str()) {
+        return cli_fail("--endorser-type must be human|ai|system");
+    }
+    if let Some(s) = &args.statement {
+        if s.is_empty() {
+            return cli_fail("--statement must be non-empty");
+        }
+    }
+    let timestamp = match args.timestamp {
+        Some(t) if t >= 0 => t,
+        Some(_) => return cli_fail("--timestamp must be non-negative"),
+        None => dpp::sign::current_timestamp(),
+    };
+    let key = match dpp::sign::load_signing_key(&key_path) {
+        Ok(k) => k,
+        Err(e) => return cli_fail(&e.to_string()),
+    };
+    // Fully verify the frame first; failure blocks signing.
+    let fopts = VerifyOptions {
+        kind: Kind::Frame,
+        frame_paths: vec![],
+        frame_context_paths: vec![],
+        parent_paths: vec![],
+        decision_path_for_approval: None,
+        artifacts_dir: args.artifacts.clone(),
+    };
+    let frep = match dpp::verify::verify_file(&frame_path, &fopts) {
+        Ok(r) => r,
+        Err(e) => return cli_fail(&e.to_string()),
+    };
+    if !frep.valid {
+        let _ = writeln!(
+            std::io::stderr(),
+            "[FAIL] frame does not verify: {}",
+            frep.errors.join("; ")
+        );
+        return ExitCode::from(1);
+    }
+    let frame_hash = frep.predicate_hash.clone();
+    let did = dpp::sign::did_for_signing_key(&key);
+    if did == frep.actor_id {
+        let _ = writeln!(
+            std::io::stderr(),
+            "[WARN] endorser is the frame authority; endorsement is vacuous."
+        );
+    }
+    let atype = match dpp::model::ActorType::parse(&args.endorser_type) {
+        Ok(t) => t,
+        Err(e) => return cli_fail(&e.to_string()),
+    };
+    let mut predicate = serde_json::json!({
+        "frame_hash": frame_hash,
+        "endorser": {"id": did, "type": atype},
+        "timestamp": timestamp,
+    });
+    if let Some(s) = &args.statement {
+        predicate["statement"] = serde_json::json!(s);
+    }
+    if dpp::endorsement::EndorsementPredicate::parse(&predicate).is_err() {
+        return cli_fail("cannot build endorsement predicate");
+    }
+    let subject = match dpp::projection::expected_frame_subject(&frame_hash) {
+        Ok(s) => s,
+        Err(e) => return cli_fail(&e.to_string()),
+    };
+    let stmt =
+        dpp::sign::build_statement(dpp::endorsement::PREDICATE_TYPE, subject, predicate);
+    match dpp::sign::sign_statement_bytes(&stmt, &key, &did) {
+        Ok(env) => {
+            if std::fs::write(&output, &env).is_err() {
+                return cli_fail("cannot write output");
+            }
+            let _ = writeln!(std::io::stderr(), "[OK] endorsement signed for {frame_hash}");
+            ExitCode::from(0)
+        }
+        Err(e) => cli_fail(&e.to_string()),
+    }
 }

@@ -22,6 +22,12 @@ pub enum Command {
     Policy(PolicyArgs),
     /// Anchor attestation hashes in a local transparency log.
     Transparency(TransparencyArgs),
+    /// Propose a Frame for an external authority to sign (no keys needed).
+    FramePropose(FrameProposeArgs),
+    /// Sign a proposed Frame manifest as the named authority.
+    FrameSign(FrameSignArgs),
+    /// Countersign agreement with an exact Frame hash.
+    Endorse(EndorseArgs),
     // NOTE: `dpp sign` uses an order-sensitive reject-scope grammar and is
     // parsed manually (see sign::parse_sign_args); main() intercepts it
     // before clap.
@@ -223,4 +229,70 @@ pub struct TransparencyRootArgs {
     /// Transparency log file.
     #[arg(long)]
     pub log: Option<PathBuf>,
+}
+
+#[derive(Debug, Parser)]
+pub struct FrameProposeArgs {
+    /// Policy/context file to hash.
+    #[arg(long)]
+    pub policy: Option<PathBuf>,
+    /// Input file(s) to hash; repeatable.
+    #[arg(long)]
+    pub input: Vec<PathBuf>,
+    /// Candidate file(s) to hash; repeatable, at least one required.
+    #[arg(long)]
+    pub candidate: Vec<PathBuf>,
+    /// DID of the external authority asked to sign.
+    #[arg(long, name = "authority-did")]
+    pub authority_did: Option<String>,
+    /// Authority type: system | ai | human.
+    #[arg(long, name = "authority-type", default_value = "system")]
+    pub authority_type: String,
+    /// Unix timestamp override (default: now).
+    #[arg(long)]
+    pub timestamp: Option<i64>,
+    /// Output manifest path.
+    #[arg(long)]
+    pub output: Option<PathBuf>,
+}
+
+#[derive(Debug, Parser)]
+pub struct FrameSignArgs {
+    /// Manifest file to sign.
+    #[arg(long)]
+    pub manifest: Option<PathBuf>,
+    /// Signing key; must derive to the manifest's authority DID.
+    #[arg(long)]
+    pub key: Option<PathBuf>,
+    /// Artifact directory for closed re-hash comparison (optional).
+    #[arg(long)]
+    pub artifacts: Option<PathBuf>,
+    /// Output envelope path.
+    #[arg(long)]
+    pub output: Option<PathBuf>,
+}
+
+#[derive(Debug, Parser)]
+pub struct EndorseArgs {
+    /// Frame attestation being countersigned.
+    #[arg(long)]
+    pub frame: Option<PathBuf>,
+    /// Artifact directory (closed set when supplied).
+    #[arg(long)]
+    pub artifacts: Option<PathBuf>,
+    /// Optional non-empty agreement statement.
+    #[arg(long)]
+    pub statement: Option<String>,
+    /// Signing (endorser) key.
+    #[arg(long)]
+    pub key: Option<PathBuf>,
+    /// Endorser type: human | ai | system.
+    #[arg(long, name = "endorser-type", default_value = "system")]
+    pub endorser_type: String,
+    /// Unix timestamp override (default: now).
+    #[arg(long)]
+    pub timestamp: Option<i64>,
+    /// Output envelope path.
+    #[arg(long)]
+    pub output: Option<PathBuf>,
 }

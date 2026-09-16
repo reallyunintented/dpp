@@ -45,7 +45,9 @@ verification — see SPEC §46 and `GUIDE.md` §8. Verification itself stays
 purely cryptographic. Trust rules (authorized DIDs, inline roles, approval
 quorum over repeatable `--approval`) are `dpp-policy/1.1`, also §8. Optional
 timestamping of content hashes in a local Merkle transparency log
-(`dpp transparency`) is §9.
+(`dpp transparency`) is §9. External systems become frame authorities
+without sharing keys via `dpp frame-propose` / `dpp frame-sign`, and exhibit
+independence by countersigning frames (`dpp endorse`, SPEC §48, GUIDE §10).
 
 Tested toolchain:
 

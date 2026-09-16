@@ -388,7 +388,47 @@ dpp transparency root --log log.jsonl
   — keep proofs/roots somewhere the log operator cannot rewrite, or this is
   just an ordered notebook. File integrity remains the operator's job.
 
-## 10. Frame-origin — read this
+## 10. External authorities: propose, sign, countersign
+
+A frame authority never shares its private key. Instead, a keyless proposer
+emits the exact predicate bytes for a named DID, and the authority signs
+them elsewhere:
+
+```bash
+# Proposer (no keys): the candidate universe, addressed to an authority
+dpp frame-propose --policy policy.md --candidate P1.diff \
+  --authority-did did:key:z6Mk… --authority-type system \
+  --output manifest.json
+
+# Authority (holds the key): sign, optionally re-hashing every digest
+dpp frame-sign --manifest manifest.json --key authority.key \
+  --artifacts ./artifacts --output frame.dpp.json
+```
+
+`frame-sign` refuses a key that doesn't derive to the manifest's requested
+DID (exit 2). With `--artifacts`, every digest is re-hashed and compared
+before signing — a substituted manifest fails closed (exit 1) and nothing
+is signed. Without it, signing proceeds with an explicit warning that
+digests were taken on trust (remote authorities often lack the files).
+
+Independence is exhibited by countersignature: a second system signs
+agreement with the exact frame hash:
+
+```bash
+dpp endorse --frame frame.dpp.json --artifacts ./artifacts \
+  --statement "CI run #4417 enumerated the universe." \
+  --key endorser.key --output endorsement.dpp.json
+
+dpp verify endorsement.dpp.json --kind endorsement --frame frame.dpp.json
+```
+
+Endorsement proves the endorser signed *agreement with that hash* — never
+that two operators hold the keys, that the universe was recomputed, or that
+it is complete. Self-endorsement (endorser == authority) warns as vacuous.
+A worked three-DID example (propose → sign → countersign) is covered by
+`tests/authority.rs` with goldens in `fixtures/authority/`.
+
+## 11. Frame-origin — read this
 
 A signed Frame can omit candidates, and no verifier can detect that:
 
@@ -406,7 +446,7 @@ step.
 
 ---
 
-## 11. Key management
+## 12. Key management
 
 | Form | Notes |
 |---|---|
@@ -424,7 +464,7 @@ policy layer above the verifier.
 
 ---
 
-## 12. Machine-readable output
+## 13. Machine-readable output
 
 ```bash
 dpp verify decision.dpp.json --kind decision --frame frame.dpp.json \
@@ -439,7 +479,7 @@ Warnings never flip `valid`. Fields that don't apply (`counts` for frames,
 
 ---
 
-## 13. Troubleshooting
+## 14. Troubleshooting
 
 | Symptom | Likely cause |
 |---|---|
@@ -461,7 +501,7 @@ source files; verification is byte-strict by design.
 
 ---
 
-## 14. Reproducibility
+## 15. Reproducibility
 
 - `--timestamp <unix-seconds>` on `frame`/`approve` overrides wall-clock time
   for fixtures. (`sign` accepts it but never serializes it.)
@@ -471,7 +511,7 @@ source files; verification is byte-strict by design.
   `examples/orchestrated-agent/run.sh`, which diffs fresh output against
   golden files byte-for-byte).
 
-## 15. Command quick reference
+## 16. Command quick reference
 
 ```bash
 dpp keygen  --output <key> [--seed-hex <64hex>] [--type ed25519] [--encrypt]
@@ -492,4 +532,10 @@ dpp transparency anchor --log <f> (--attestation <f> | --hash <h> --kind ...)
 dpp transparency prove --log <f> --hash <h> --output <f>
 dpp transparency verify --log <f> --hash <h> [--proof <f>]
 dpp transparency root --log <f>
+dpp frame-propose --policy <f> [--input <f> ...] --candidate <f> ... \
+            --authority-did <did> [--authority-type ...] [--timestamp <u>] \
+            --output <f>
+dpp frame-sign --manifest <f> --key <k> [--artifacts <dir>] --output <f>
+dpp endorse --frame <f> [--artifacts <dir>] [--statement <t>] --key <k>
+            [--endorser-type ...] [--timestamp <u>] --output <f>
 ```

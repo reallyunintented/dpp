@@ -1,0 +1,22 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/reallyunintended/dpp/schema/manifest.json",
+  "$title": "DPP Frame Manifest",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["manifest_version", "predicate", "files"],
+  "properties": {
+    "manifest_version": {"const": "dpp-manifest/1.0"},
+    "predicate": {"$ref": "frame.json"},
+    "files": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["policy", "inputs", "candidates"],
+      "properties": {
+        "policy": {"type": "string", "minLength": 1},
+        "inputs": {"type": "array", "items": {"type": "string", "minLength": 1}},
+        "candidates": {"type": "array", "minItems": 1, "items": {"type": "string", "minLength": 1}}
+      }
+    }
+  }
+}

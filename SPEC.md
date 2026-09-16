@@ -1902,6 +1902,7 @@ The reference implementation applies the following resolved choices to the froze
 32. The `dpp policy` command (§46) is layered strictly above verification: it reuses the verifier's verdict unchanged, adds exit code 3 for rule violations, and defines exactly three rules (`max_unresolved`, `require_evidence_for_rejections`, `require_human_approval`, the last binary with no recency check). Trust policies remain future work.
 33. Trust extension (§46.5, `dpp-policy/1.1`): authorized authority/actor/parent DID lists, inline role bindings matched against transitive parent + approval actors, and DID-distinct approval quorum over repeatable `--approval`. Parsers accept `1.0` (three-rule files unchanged) and `1.1`; trust fields under `1.0` are a parse error. Transitive closure is by content hash; unreferenced supplied files never count.
 34. Transparency log (§47, `dpp-transparency/1.0`): local append-only JSONL of content hashes with RFC 6962 Merkle inclusion proofs via `dpp transparency anchor|prove|verify|root`. Anchoring requires parseable input but not verification; proofs bind to tree size; exit 1 for not-included/invalid proof. The log gives tamper-evidence and ordering only — file integrity is the operator's job.
+35. External authorities (§48): keyless `dpp frame-propose` emitting a `dpp-manifest/1.0` predicate for a named DID, `dpp frame-sign` requiring key/authority agreement (closed re-hash with `--artifacts`, warned blind signing without), and an additive `frame-endorsement/v1` predicate verified under `--kind endorsement` with the Frame subject projection. Endorsement proves agreement with a hash, never independent key custody.
 
 ---
 
@@ -2172,3 +2173,105 @@ dpp transparency root    --log log.jsonl
 Sibling hashes are bare 64-hex (fixed 32 bytes); `root` uses the DPP
 `sha256:` form. Parsed strictly like every other document in this
 specification.
+
+---
+
+# 48. External Frame Authorities
+
+Verification already supports foreign frames: signatures are checked
+against the declared `frame_authority.id`, and policy can allow-list
+authorities. What was missing is *becoming* an authority without sharing
+private keys, and exhibiting that two systems independently agreed on one
+universe. This section defines both. Nothing here alters v1 predicate
+semantics; the endorsement predicate is a new additive type.
+
+## 48.1 Frame proposal (keyless handoff)
+
+A proposer without keys emits the exact predicate bytes an authority is
+asked to sign:
+
+```bash
+dpp frame-propose --policy policy.md --candidate P1.diff \
+  --authority-did did:key:z6Mk… --authority-type system \
+  --timestamp 1760000000 --output manifest.json
+```
+
+`manifest.json` (`dpp-manifest/1.0`) contains exactly `manifest_version`
+and `predicate`; the predicate is a complete Frame predicate whose
+`frame_authority.id` is pre-filled with the requested DID. It is parsed
+with the same strictness as every other document in this specification
+(duplicate properties, non-I-JSON values, unknown fields rejected). Path
+hashing, sorting, and uniqueness rules are identical to `dpp frame`.
+
+## 48.2 Signing a manifest
+
+```bash
+dpp frame-sign --manifest manifest.json --key authority.key \
+  [--artifacts ./artifacts] --output frame.dpp.json
+```
+
+- The signing key MUST derive to the manifest's requested authority DID;
+  mismatch is a usage error (exit 2).
+- With `--artifacts`, every manifest digest is re-hashed from local files
+  and compared before signing; any mismatch fails (exit 1) and nothing is
+  signed. Without `--artifacts` the manifest is signed as-is with an
+  explicit warning that no local artifact check was performed.
+- Output is a standard Frame attestation, verifiable exactly like one
+  produced by `dpp frame`.
+
+## 48.3 Frame endorsement (countersignature)
+
+An independent system countersigns a universe it agrees with:
+
+```json
+{
+  "predicateType": "https://github.com/reallyunintended/dpp/predicate/frame-endorsement/v1",
+  "predicate": {
+    "frame_hash": "sha256:<hex>",
+    "endorser": {"id": "did:key:z6Mk…", "type": "system"},
+    "statement": "CI run #4417 enumerated candidates via fuzzer corpus.",
+    "timestamp": 1760000000
+  }
+}
+```
+
+- `frame_hash` references the endorsed Frame's content hash. `endorser`
+  carries identity plus descriptive `type` (same human/ai/system
+  vocabulary, same guarantees: none). `statement` is optional and, when
+  present, MUST be non-empty. `timestamp` is asserted Unix seconds.
+- Subject is the Frame projection (`decision-frame` + frame hex): the
+  endorsement is *about* that Frame. There is no endorsement content hash
+  of its own, mirroring Approval.
+
+```bash
+dpp endorse --frame frame.dpp.json [--artifacts ./artifacts] \
+  [--statement "..."] --key endorser.key --output endorsement.dpp.json
+```
+
+The referenced Frame is fully verified first (artifact rules honored when
+supplied); failure blocks signing. Endorser DID equal to the Frame
+authority DID warns (vacuous but not invalid).
+
+## 48.4 Verifying an endorsement
+
+```bash
+dpp verify endorsement.dpp.json --kind endorsement --frame frame.dpp.json
+```
+
+`--kind` gains `endorsement`. Verification runs the standard steps 1–12:
+envelope, payload type, statement, predicate type, DSSE signature with
+actor/key binding against `endorser.id`, canonicality, schema,
+subject-equals-frame-projection, then resolution of `frame_hash` against
+the supplied Frame with full Frame verification. There is no candidate
+accounting, no parents, no evidence step: endorsements carry none.
+`--kind`/predicateType mismatch rules apply unchanged.
+
+## 48.5 Non-claims
+
+Endorsement establishes only that the endorser signed agreement with the
+exact Frame hash at the asserted timestamp. It does NOT establish that
+the endorser's key is held by a different operator than the authority's
+(one operator can hold both keys), that the endorser independently
+recomputed the universe, or that the universe is complete. Organizational
+independence of key custody is checkable in principle (e.g. distinct
+authorized DIDs) but is outside this command.

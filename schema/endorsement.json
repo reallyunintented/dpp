@@ -1,0 +1,22 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/reallyunintended/dpp/schema/endorsement.json",
+  "$title": "DPP Frame Endorsement Predicate v1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["frame_hash", "endorser", "timestamp"],
+  "properties": {
+    "frame_hash": {"type": "string", "pattern": "^sha256:[0-9a-f]{64}$"},
+    "endorser": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "type"],
+      "properties": {
+        "id": {"type": "string", "pattern": "^did:key:z[1-9A-HJ-NP-Za-km-z]+$"},
+        "type": {"type": "string", "enum": ["human", "ai", "system"]}
+      }
+    },
+    "statement": {"type": "string", "minLength": 1},
+    "timestamp": {"type": "integer", "minimum": 0}
+  }
+}

@@ -132,6 +132,26 @@ fn verify_single_node(raw: &[u8], path: &Path, kind: Kind) -> Result<SingleNode,
             crate::projection::check_subject(&parsed.subject, &expected)?;
             (did, atype, ap.decision_hash.clone(), vec!["subject projection valid"])
         }
+        Kind::Endorsement => {
+            let ep = crate::endorsement::EndorsementPredicate::parse(&parsed.predicate)?;
+            let did = ep.endorser.id.clone();
+            let atype = ep.endorser.actor_type.as_str().to_string();
+            let pubkey = crate::identity::parse_did_key(&did)?;
+            crate::dsse::verify_envelope(&env, &did, &pubkey)?;
+            let canon = crate::canonical::jcs_canonicalize(&stmt.value)?;
+            if canon.as_slice() != env.payload.as_slice() {
+                return Err(VerifyError::CanonicalityError(
+                    "payload is not RFC 8785 canonical".into(),
+                ));
+            }
+            // Endorsement has no content hash of its own; the report hash
+            // is the referenced frame hash, and the subject must equal the
+            // frame projection for it.
+            let expected =
+                crate::projection::expected_frame_subject(&ep.frame_hash)?;
+            crate::projection::check_subject(&parsed.subject, &expected)?;
+            (did, atype, ep.frame_hash.clone(), vec!["subject projection valid"])
+        }
     };
 
     let mut ok_lines = vec![
@@ -180,6 +200,28 @@ fn verify_single_node(raw: &[u8], path: &Path, kind: Kind) -> Result<SingleNode,
             parents: vec![],
             predicate: crate::decision::DecisionPredicate {
                 frame_hash: String::new(),
+                decision_actor: crate::decision::DecisionActor {
+                    id: actor_id.clone(),
+                    actor_type: crate::model::ActorType::Human,
+                },
+                outcome: crate::decision::Outcome { selected: String::new() },
+                rejections: None,
+                unresolved: None,
+                evaluations: None,
+                execution_context: None,
+                parent_decisions: None,
+            },
+            predicate_value: Value::Null,
+        }),
+        // Endorsements are never indexed into the decision graph; the
+        // verify_file Endorsement arm resolves the frame directly.
+        Kind::Endorsement => IndexedNode::Decision(IndexedDecision {
+            path: path.to_path_buf(),
+            decision_hash: content_hash.clone(),
+            frame_hash: content_hash.clone(),
+            parents: vec![],
+            predicate: crate::decision::DecisionPredicate {
+                frame_hash: content_hash.clone(),
                 decision_actor: crate::decision::DecisionActor {
                     id: actor_id.clone(),
                     actor_type: crate::model::ActorType::Human,
@@ -334,8 +376,7 @@ fn verify_decision_recursive(
 pub fn verify_file(target: &Path, opts: &VerifyOptions) -> Result<Report, VerifyError> {
     let raw = read_limited(target)?;
     // Structural single-node verification first (steps 1–11).
-    let single = verify_single_node(&raw, target, opts.kind).map_err(|e| match e {
-        VerifyError::SchemaError(_)
+    let single = verify_single_node(&raw, target, opts.kind).map_err(|e| match e {        VerifyError::SchemaError(_)
         | VerifyError::CanonicalityError(_)
         | VerifyError::SignatureError(_)
         | VerifyError::IdentityBindingError(_)
@@ -347,6 +388,21 @@ pub fn verify_file(target: &Path, opts: &VerifyOptions) -> Result<Report, Verify
         | VerifyError::EvidenceError(_) => e,
         other => other,
     })?;
+
+    // Endorsements bind a frame only: --parent/--decision are meaningless.
+    // Rejected up front so usage errors surface before dependency indexing.
+    if opts.kind == Kind::Endorsement {
+        if !opts.parent_paths.is_empty() {
+            return Err(VerifyError::ParseError(
+                "--parent does not apply to --kind endorsement".into(),
+            ));
+        }
+        if opts.decision_path_for_approval.is_some() {
+            return Err(VerifyError::ParseError(
+                "--decision does not apply to --kind endorsement".into(),
+            ));
+        }
+    }
 
     // Index supplied dependency material (each independently verified).
     let all_frames: Vec<PathBuf> = opts
@@ -577,6 +633,57 @@ pub fn verify_file(target: &Path, opts: &VerifyOptions) -> Result<Report, Verify
                     };
                     Ok((None, Some(dec_node.decision_hash.clone()), None, avid))
                 }
+                Kind::Endorsement => {
+                    // Endorsement: resolve the referenced frame hash against
+                    // the supplied frames (--parent/--decision already
+                    // rejected up front as inapplicable).
+                    let frame = graph.frames.get(&single.content_hash).ok_or_else(|| {
+                        VerifyError::FrameBindingError(format!(
+                            "missing frame {}",
+                            single.content_hash
+                        ))
+                    })?;
+                    // Frame was independently fully verified at index time;
+                    // re-bind the hash explicitly.
+                    let recomputed = crate::frame::frame_hash(&frame.predicate_value)?;
+                    if recomputed != single.content_hash {
+                        return Err(VerifyError::FrameBindingError(
+                            "frame hash mismatch".into(),
+                        ));
+                    }
+                    ok_lines.push("Frame binding valid".into());
+                    if let Some(art) = &artifacts {
+                        let mut used = HashSet::new();
+                        for d in frame.digests.iter() {
+                            if !art.contains_key(d) {
+                                return Err(VerifyError::EvidenceError(format!(
+                                    "missing artifact {d}"
+                                )));
+                            }
+                            used.insert(d.clone());
+                        }
+                        let unref = art.len().saturating_sub(
+                            art.keys().filter(|k| used.contains(*k)).count(),
+                        );
+                        if unref > 0 {
+                            warnings.push(Warning::new(
+                                "unreferenced-artifacts",
+                                format!(
+                                    "Artifact directory contains {unref} unreferenced files; ignored."
+                                ),
+                                String::new(),
+                            ));
+                        }
+                        Ok((Some(frame.frame_hash.clone()), None, None, true))
+                    } else {
+                        warnings.push(Warning::new(
+                            "no-artifacts",
+                            "No --artifacts supplied; artifact availability not asserted.".into(),
+                            String::new(),
+                        ));
+                        Ok((Some(frame.frame_hash.clone()), None, None, false))
+                    }
+                }
             }
         })();
 
@@ -643,6 +750,7 @@ pub fn render_text_report(rep: &Report, ok_lines: &[&str]) -> String {
             Kind::Frame => "Frame",
             Kind::Decision => "Decision",
             Kind::Approval => "Approval",
+            Kind::Endorsement => "Endorsement",
         };
         s.push_str(&format!(
             "\n[PASS] DPP {noun} Attestation is authentic and internally consistent.\n"
@@ -725,6 +833,17 @@ pub fn ok_lines_for(kind: Kind) -> Vec<&'static str> {
             "Statement is RFC 8785 canonical",
             "subject projection valid",
             "approval binding valid",
+        ],
+        Kind::Endorsement => vec![
+            "DSSE envelope valid",
+            "payload type valid",
+            "in-toto Statement valid",
+            "DPP predicate type valid",
+            "DSSE signature valid",
+            "actor identity matches signing key",
+            "Statement is RFC 8785 canonical",
+            "subject projection valid",
+            "Frame binding valid",
         ],
     }
 }
