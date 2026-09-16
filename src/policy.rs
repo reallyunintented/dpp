@@ -8,13 +8,27 @@ use crate::errors::VerifyError;
 use serde_json::Value;
 
 pub const POLICY_VERSION: &str = "dpp-policy/1.0";
+pub const POLICY_VERSION_11: &str = "dpp-policy/1.1";
 pub const MAX_POLICY_BYTES: usize = 1024 * 1024;
+
+#[derive(Debug, Clone, Default)]
+pub struct QuorumRule {
+    pub count: u64,
+    pub actor_type: Option<crate::model::ActorType>,
+}
 
 #[derive(Debug, Clone, Default)]
 pub struct Policy {
     pub max_unresolved: Option<u64>,
     pub require_evidence_for_rejections: bool,
     pub require_human_approval: bool,
+    pub is_v11: bool,
+    pub authorized_frame_authorities: Option<Vec<String>>,
+    pub authorized_decision_actors: Option<Vec<String>>,
+    pub authorized_parent_actors: Option<Vec<String>>,
+    pub roles: std::collections::HashMap<String, Vec<String>>,
+    pub required_roles: Vec<String>,
+    pub approval_quorum: Option<QuorumRule>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -32,8 +46,8 @@ impl Violation {
     }
 }
 
-/// Strict policy-document parse: exactly `policy_version` plus known rules,
-/// correct types, no nulls, no unknown fields.
+/// Strict policy-document parse: `policy_version` 1.0 or 1.1, correct
+/// types, no nulls, no unknown fields. Trust fields (§46.5) require 1.1.
 pub fn parse_policy(value: &Value) -> Result<Policy, VerifyError> {
     let obj = value.as_object().ok_or_else(|| {
         VerifyError::ParseError("policy document must be an object".into())
@@ -45,6 +59,12 @@ pub fn parse_policy(value: &Value) -> Result<Policy, VerifyError> {
                 | "max_unresolved"
                 | "require_evidence_for_rejections"
                 | "require_human_approval"
+                | "authorized_frame_authorities"
+                | "authorized_decision_actors"
+                | "authorized_parent_actors"
+                | "roles"
+                | "required_roles"
+                | "approval_quorum"
         ) {
             return Err(VerifyError::ParseError(format!("unknown policy field: {k}")));
         }
@@ -53,10 +73,26 @@ pub fn parse_policy(value: &Value) -> Result<Policy, VerifyError> {
         .get("policy_version")
         .and_then(Value::as_str)
         .ok_or_else(|| VerifyError::ParseError("policy_version must be a string".into()))?;
-    if version != POLICY_VERSION {
+    if version != POLICY_VERSION && version != POLICY_VERSION_11 {
         return Err(VerifyError::UnsupportedError(format!(
             "unsupported policy version: {version}"
         )));
+    }
+    let is_v11 = version == POLICY_VERSION_11;
+    let has_trust = [
+        "authorized_frame_authorities",
+        "authorized_decision_actors",
+        "authorized_parent_actors",
+        "roles",
+        "required_roles",
+        "approval_quorum",
+    ]
+    .iter()
+    .any(|k| obj.contains_key(*k));
+    if has_trust && !is_v11 {
+        return Err(VerifyError::ParseError(
+            "trust rules require policy_version dpp-policy/1.1".into(),
+        ));
     }
     let mut policy = Policy::default();
     if let Some(v) = obj.get("max_unresolved") {
@@ -74,6 +110,105 @@ pub fn parse_policy(value: &Value) -> Result<Policy, VerifyError> {
         policy.require_human_approval = v.as_bool().ok_or_else(|| {
             VerifyError::ParseError("require_human_approval must be a boolean".into())
         })?;
+    }
+    policy.is_v11 = is_v11;
+    for (key, field) in [
+        ("authorized_frame_authorities", &mut policy.authorized_frame_authorities),
+        ("authorized_decision_actors", &mut policy.authorized_decision_actors),
+        ("authorized_parent_actors", &mut policy.authorized_parent_actors),
+    ] {
+        if let Some(v) = obj.get(key) {
+            let arr = v.as_array().ok_or_else(|| {
+                VerifyError::ParseError(format!("{key} must be an array of did:key strings"))
+            })?;
+            if arr.is_empty() {
+                return Err(VerifyError::ParseError(format!("{key} must be non-empty")));
+            }
+            let mut dids = Vec::with_capacity(arr.len());
+            for d in arr {
+                let s = d.as_str().ok_or_else(|| {
+                    VerifyError::ParseError(format!("{key} entries must be strings"))
+                })?;
+                crate::identity::check_did_key_wellformed(s).map_err(|_| {
+                    VerifyError::ParseError(format!("{key} entry is not a did:key: {s}"))
+                })?;
+                dids.push(s.to_string());
+            }
+            *field = Some(dids);
+        }
+    }
+    if let Some(v) = obj.get("roles") {
+        let ro = v.as_object().ok_or_else(|| {
+            VerifyError::ParseError("roles must be an object of role name to did:key array".into())
+        })?;
+        for (role, members) in ro {
+            if role.is_empty() {
+                return Err(VerifyError::ParseError("role names must be non-empty".into()));
+            }
+            let arr = members.as_array().ok_or_else(|| {
+                VerifyError::ParseError(format!("role {role} members must be an array"))
+            })?;
+            if arr.is_empty() {
+                return Err(VerifyError::ParseError(format!("role {role} must be non-empty")));
+            }
+            let mut dids = Vec::with_capacity(arr.len());
+            for d in arr {
+                let s = d.as_str().ok_or_else(|| {
+                    VerifyError::ParseError(format!("role {role} members must be strings"))
+                })?;
+                crate::identity::check_did_key_wellformed(s).map_err(|_| {
+                    VerifyError::ParseError(format!("role {role} member is not a did:key: {s}"))
+                })?;
+                dids.push(s.to_string());
+            }
+            policy.roles.insert(role.clone(), dids);
+        }
+    }
+    if let Some(v) = obj.get("required_roles") {
+        let arr = v.as_array().ok_or_else(|| {
+            VerifyError::ParseError("required_roles must be an array of strings".into())
+        })?;
+        for r in arr {
+            let s = r.as_str().ok_or_else(|| {
+                VerifyError::ParseError("required_roles entries must be strings".into())
+            })?;
+            if !policy.roles.contains_key(s) {
+                return Err(VerifyError::ParseError(format!(
+                    "required role is not defined in roles: {s}"
+                )));
+            }
+            policy.required_roles.push(s.to_string());
+        }
+    }
+    if let Some(v) = obj.get("approval_quorum") {
+        let qo = v.as_object().ok_or_else(|| {
+            VerifyError::ParseError("approval_quorum must be an object".into())
+        })?;
+        for k in qo.keys() {
+            if k != "count" && k != "actor_type" {
+                return Err(VerifyError::ParseError(format!(
+                    "unknown approval_quorum field: {k}"
+                )));
+            }
+        }
+        let count = qo
+            .get("count")
+            .and_then(Value::as_u64)
+            .filter(|c| *c >= 1)
+            .ok_or_else(|| {
+                VerifyError::ParseError("approval_quorum.count must be an integer >= 1".into())
+            })?;
+        let mut rule = QuorumRule {
+            count,
+            actor_type: None,
+        };
+        if let Some(t) = qo.get("actor_type") {
+            let s = t.as_str().ok_or_else(|| {
+                VerifyError::ParseError("approval_quorum.actor_type must be a string".into())
+            })?;
+            rule.actor_type = Some(crate::model::ActorType::parse(s)?);
+        }
+        policy.approval_quorum = Some(rule);
     }
     Ok(policy)
 }
@@ -179,5 +314,173 @@ mod tests {
         assert!(p.max_unresolved.is_none());
         assert!(!p.require_evidence_for_rejections);
         assert!(!p.require_human_approval);
+    }
+}
+
+/// Inputs for trust evaluation, all drawn from already-verified
+/// attestations: the bound frame's authority, the root decision actor,
+/// transitively-referenced parent actors, and verified approvals as
+/// (approver DID, actor type, result-approved?) triples.
+#[derive(Debug, Clone, Default)]
+pub struct TrustInputs {
+    pub frame_authority: String,
+    pub decision_actor: String,
+    pub transitive_parent_actors: Vec<String>,
+    pub approvals: Vec<(String, crate::model::ActorType, bool)>,
+}
+
+/// Evaluate §46.5 trust rules. Base (§46.2) rules are handled by
+/// [`evaluate`]; callers concatenate both violation lists.
+pub fn evaluate_trust(policy: &Policy, inputs: &TrustInputs) -> Vec<Violation> {
+    let mut out = Vec::new();
+    if let Some(allowed) = &policy.authorized_frame_authorities {
+        if !allowed.iter().any(|d| d == &inputs.frame_authority) {
+            out.push(Violation::new(
+                "unauthorized-frame-authority",
+                format!("frame authority {} is not authorized", inputs.frame_authority),
+            ));
+        }
+    }
+    if let Some(allowed) = &policy.authorized_decision_actors {
+        if !allowed.iter().any(|d| d == &inputs.decision_actor) {
+            out.push(Violation::new(
+                "unauthorized-decision-actor",
+                format!("decision actor {} is not authorized", inputs.decision_actor),
+            ));
+        }
+    }
+    if let Some(allowed) = &policy.authorized_parent_actors {
+        for actor in &inputs.transitive_parent_actors {
+            if !allowed.iter().any(|d| d == actor) {
+                out.push(Violation::new(
+                    "unauthorized-parent-actor",
+                    format!("parent actor {actor} is not authorized"),
+                ));
+            }
+        }
+    }
+    if !policy.required_roles.is_empty() {
+        let mut represented: std::collections::HashSet<&str> = std::collections::HashSet::new();
+        represented.extend(inputs.transitive_parent_actors.iter().map(String::as_str));
+        represented.extend(inputs.approvals.iter().map(|(d, _, _)| d.as_str()));
+        for role in &policy.required_roles {
+            let members = policy.roles.get(role).cloned().unwrap_or_default();
+            if !members.iter().any(|m| represented.contains(m.as_str())) {
+                out.push(Violation::new(
+                    "missing-specialist-role",
+                    format!("required role has no signer in the graph: {role}"),
+                ));
+            }
+        }
+    }
+    if let Some(quorum) = &policy.approval_quorum {
+        let mut distinct: std::collections::HashSet<&str> = std::collections::HashSet::new();
+        for (did, atype, approved) in &inputs.approvals {
+            if !approved {
+                continue;
+            }
+            if let Some(want) = quorum.actor_type {
+                if *atype != want {
+                    continue;
+                }
+            }
+            distinct.insert(did.as_str());
+        }
+        if (distinct.len() as u64) < quorum.count {
+            out.push(Violation::new(
+                "approval-quorum-unmet",
+                format!(
+                    "qualifying approvals {} below quorum {}",
+                    distinct.len(),
+                    quorum.count
+                ),
+            ));
+        }
+    }
+    out
+}
+
+#[cfg(test)]
+mod trust_tests {
+    use super::*;
+
+    fn dids() -> (String, String, String) {
+        (
+            "did:key:z6MkhaXgBZDvotDkT6LaY9WcxwqvYhommEddoP8rmLzyH8o8".to_string(),
+            "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH".to_string(),
+            "did:key:z6MkrQ8P7J9mN2vX4yH5tG7wE3rT6yU8iO9pA0sD1fG2hJ3".to_string(),
+        )
+    }
+
+    #[test]
+    fn trust_fields_require_v11() {
+        let (a, _, _) = dids();
+        assert!(parse_policy(&serde_json::json!({
+            "policy_version": POLICY_VERSION,
+            "authorized_decision_actors": [a],
+        }))
+        .is_err());
+        let p = parse_policy(&serde_json::json!({
+            "policy_version": POLICY_VERSION_11,
+            "authorized_decision_actors": [a],
+        }))
+        .unwrap();
+        assert!(p.is_v11);
+    }
+
+    #[test]
+    fn rejects_malformed_trust() {
+        for body in [
+            serde_json::json!({"policy_version": POLICY_VERSION_11, "authorized_decision_actors": []}),
+            serde_json::json!({"policy_version": POLICY_VERSION_11, "authorized_decision_actors": ["did:web:x"]}),
+            serde_json::json!({"policy_version": POLICY_VERSION_11, "required_roles": ["ghost"]}),
+            serde_json::json!({"policy_version": POLICY_VERSION_11, "approval_quorum": {"count": 0}}),
+            serde_json::json!({"policy_version": POLICY_VERSION_11, "approval_quorum": {"count": 2, "zzz": 1}}),
+        ] {
+            assert!(parse_policy(&body).is_err(), "{body}");
+        }
+    }
+
+    #[test]
+    fn quorum_counts_distinct_approved_dids() {
+        use crate::model::ActorType::{Ai, Human};
+        let (a, b, _) = dids();
+        let p = parse_policy(&serde_json::json!({
+            "policy_version": POLICY_VERSION_11,
+            "approval_quorum": {"count": 2, "actor_type": "human"},
+        }))
+        .unwrap();
+        let base = TrustInputs {
+            frame_authority: a.clone(),
+            decision_actor: b.clone(),
+            ..Default::default()
+        };
+        // Same actor twice counts once.
+        let v = evaluate_trust(
+            &p,
+            &TrustInputs {
+                approvals: vec![(a.clone(), Human, true), (a.clone(), Human, true)],
+                ..base.clone()
+            },
+        );
+        assert!(v.iter().any(|x| x.code == "approval-quorum-unmet"));
+        // Non-human and non-approved do not qualify.
+        let v = evaluate_trust(
+            &p,
+            &TrustInputs {
+                approvals: vec![(a.clone(), Human, true), (b.clone(), Ai, true)],
+                ..base.clone()
+            },
+        );
+        assert!(v.iter().any(|x| x.code == "approval-quorum-unmet"));
+        // Two distinct humans pass.
+        let v = evaluate_trust(
+            &p,
+            &TrustInputs {
+                approvals: vec![(a.clone(), Human, true), (b.clone(), Human, true)],
+                ..base
+            },
+        );
+        assert!(v.is_empty());
     }
 }

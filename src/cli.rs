@@ -144,9 +144,10 @@ pub struct PolicyArgs {
     /// Policy document (dpp-policy/1.0 JSON).
     #[arg(long)]
     pub policy: Option<PathBuf>,
-    /// Approval attestation (required iff the policy demands human approval).
+    /// Approval attestations; repeatable. Required iff the policy demands
+    /// human approval or quorum.
     #[arg(long)]
-    pub approval: Option<PathBuf>,
+    pub approval: Vec<PathBuf>,
     /// Output format: text | json.
     #[arg(long, default_value = "text")]
     pub format: String,

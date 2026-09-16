@@ -1900,6 +1900,7 @@ The reference implementation applies the following resolved choices to the froze
 30. DFS visiting state spans both Frame and Decision node types, and multiple independently valid envelopes with the same semantic content hash are treated as equivalent with a warning.
 31. `--kind` / authenticated `predicateType` mismatch (§35 case 48) was ambiguous between §30 (verification failure) and the §35 CLI table (usage error, exit 2). Resolved per §45 in favor of the explicit table: the library reports a structured kind-mismatch failure and the CLI maps it to exit code 2, since the caller selected the wrong validation profile for the file. Predicate semantics are unchanged.
 32. The `dpp policy` command (§46) is layered strictly above verification: it reuses the verifier's verdict unchanged, adds exit code 3 for rule violations, and defines exactly three rules (`max_unresolved`, `require_evidence_for_rejections`, `require_human_approval`, the last binary with no recency check). Trust policies remain future work.
+33. Trust extension (§46.5, `dpp-policy/1.1`): authorized authority/actor/parent DID lists, inline role bindings matched against transitive parent + approval actors, and DID-distinct approval quorum over repeatable `--approval`. Parsers accept `1.0` (three-rule files unchanged) and `1.1`; trust fields under `1.0` are a parse error. Transitive closure is by content hash; unreferenced supplied files never count.
 
 ---
 
@@ -2046,5 +2047,55 @@ policy verdict by themselves.
 The policy command MUST NOT re-interpret, relax, or bypass any verification
 rule. It consumes the verifier's verdict and the verified predicate; a
 cryptographically invalid input never reaches rule evaluation. Trust
-policies (authorized authorities, quorums, roles) remain future work
-outside this command.
+policies (authorized authorities, quorums, roles) are defined in §46.5;
+anything beyond that section remains future work.
+
+## 46.5 Trust rules (`dpp-policy/1.1`)
+
+Trust answers *who* may speak, not *what* was said. The wire format carries
+no role field (actor `type` is descriptive only), so roles are bound inside
+the policy document itself and matched against actors observed in the
+verified graph. No predicate changes; v1 verification is untouched.
+
+Version contract: parsers accept `dpp-policy/1.0` (the three §46.2 rules
+keep working unchanged) and `dpp-policy/1.1`. Trust fields present under
+`1.0` are a parse error — versions are explicit, never silently
+reinterpreted.
+
+```json
+{
+  "policy_version": "dpp-policy/1.1",
+  "authorized_frame_authorities": ["did:key:z6Mk…"],
+  "authorized_decision_actors": ["did:key:z6Mk…"],
+  "authorized_parent_actors": ["did:key:z6Mk…"],
+  "roles": {"security": ["did:key:z6Mk…"], "testing": ["did:key:z6Mk…"]},
+  "required_roles": ["security"],
+  "approval_quorum": {"count": 2, "actor_type": "human"}
+}
+```
+
+- `authorized_frame_authorities` (array of did:key): the bound Frame's
+  authority DID MUST be listed. Every entry MUST be wellformed offline
+  Ed25519 `did:key`.
+- `authorized_decision_actors` (array of did:key): the root Decision actor
+  DID MUST be listed.
+- `authorized_parent_actors` (array of did:key): every **transitively
+  referenced** parent actor DID MUST be listed. The closure is walked from
+  the root's `parent_decisions` over content hashes; supplied-but-unreferenced
+  files never count for or against this rule.
+- `roles` (object string→array of did:key) + `required_roles` (array of
+  string): each required role MUST be defined in `roles`, and MUST have at
+  least one member DID among {transitive parent actors} ∪ {approval actors}.
+  An undefined required role is a parse error, not a violation.
+- `approval_quorum` (object `{count, actor_type?}`): `--approval` becomes
+  repeatable. Every supplied approval MUST fully verify against the
+  decision; distinctness counts **approver DIDs** (one actor signing twice
+  counts once); every counted approval MUST be `result: approved`, and of
+  the given `actor_type` when specified. Fewer qualifying approvals than
+  `count` (minimum 1) is a violation. Composes independently with
+  `require_human_approval`.
+
+Violation codes: `unauthorized-frame-authority`,
+`unauthorized-decision-actor`, `unauthorized-parent-actor`,
+`missing-specialist-role`, `approval-quorum-unmet`. Exit code stays 3;
+§46.1–46.4 apply unchanged.

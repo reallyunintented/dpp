@@ -6,9 +6,42 @@
   "additionalProperties": false,
   "required": ["policy_version"],
   "properties": {
-    "policy_version": {"const": "dpp-policy/1.0"},
+    "policy_version": {"enum": ["dpp-policy/1.0", "dpp-policy/1.1"]},
     "max_unresolved": {"type": "integer", "minimum": 0},
     "require_evidence_for_rejections": {"type": "boolean"},
-    "require_human_approval": {"type": "boolean"}
+    "require_human_approval": {"type": "boolean"},
+    "authorized_frame_authorities": {
+      "type": "array", "minItems": 1,
+      "items": {"type": "string", "pattern": "^did:key:z[1-9A-HJ-NP-Za-km-z]+$"}
+    },
+    "authorized_decision_actors": {
+      "type": "array", "minItems": 1,
+      "items": {"type": "string", "pattern": "^did:key:z[1-9A-HJ-NP-Za-km-z]+$"}
+    },
+    "authorized_parent_actors": {
+      "type": "array", "minItems": 1,
+      "items": {"type": "string", "pattern": "^did:key:z[1-9A-HJ-NP-Za-km-z]+$"}
+    },
+    "roles": {
+      "type": "object",
+      "minProperties": 1,
+      "additionalProperties": {
+        "type": "array", "minItems": 1,
+        "items": {"type": "string", "pattern": "^did:key:z[1-9A-HJ-NP-Za-km-z]+$"}
+      }
+    },
+    "required_roles": {
+      "type": "array",
+      "items": {"type": "string", "minLength": 1}
+    },
+    "approval_quorum": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["count"],
+      "properties": {
+        "count": {"type": "integer", "minimum": 1},
+        "actor_type": {"type": "string", "enum": ["human", "ai", "system"]}
+      }
+    }
   }
 }

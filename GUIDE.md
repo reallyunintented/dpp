@@ -325,6 +325,41 @@ rule is optional; an absent rule is unchecked:
 The policy command never relaxes verification: cryptographically invalid
 input never reaches rule evaluation.
 
+### Trust: who may speak (`dpp-policy/1.1`)
+
+Quality gates ask *what* is acceptable; trust rules ask *who* is acceptable.
+The wire format carries no roles, so roles are bound in the policy file and
+matched against actors in the verified graph:
+
+```bash
+cat > trust.json <<'JSON'
+{"policy_version": "dpp-policy/1.1",
+ "authorized_frame_authorities": ["did:key:z6Mk…"],
+ "authorized_decision_actors": ["did:key:z6Mk…"],
+ "authorized_parent_actors": ["did:key:z6Mk…"],
+ "roles": {"security": ["did:key:z6Mk…"]},
+ "required_roles": ["security"],
+ "approval_quorum": {"count": 2, "actor_type": "human"}}
+JSON
+
+dpp policy --decision d4.dpp.json --frame frame.dpp.json \
+  --parent d1.dpp.json --parent d2.dpp.json \
+  --artifacts art --policy trust.json \
+  --approval appr1.dpp.json --approval appr2.dpp.json
+```
+
+- `authorized_*` lists check the bound frame's authority, the root decision
+  actor, and **every transitively referenced parent actor** (by content hash;
+  supplied-but-unreferenced files never count).
+- `required_roles` need one member DID each among parent and approval actors.
+- `approval_quorum` counts **distinct approver DIDs** (one actor signing
+  twice counts once); every counted approval must verify, be `approved`, and
+  match `actor_type` when given. `--approval` is repeatable.
+- `dpp-policy/1.0` files keep working unchanged; trust fields under `1.0`
+  are a parse error. A committed example is
+  `fixtures/policy/trust-strict.json`, evaluated against the multi-agent
+  goldens in CI.
+
 ## 9. Frame-origin — read this
 
 A signed Frame can omit candidates, and no verifier can detect that:

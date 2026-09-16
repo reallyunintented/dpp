@@ -383,52 +383,140 @@ fn run_policy(args: dpp::cli::PolicyArgs) -> ExitCode {
             return ExitCode::from(1);
         }
     };
-    // 4. Approval, only when the policy demands it; it must fully verify.
-    let mut approval_pred: Option<dpp::approval::ApprovalPredicate> = None;
-    if policy.require_human_approval {
-        let appr_path = match &args.approval {
-            Some(p) => p.clone(),
-            None => {
-                return emit_policy_verdict(&rep, &[], &args.format, true);
-            }
-        };
-        let appr_opts = VerifyOptions {
-            kind: Kind::Approval,
-            frame_paths: opts.frame_paths.clone(),
-            frame_context_paths: vec![],
-            parent_paths: opts.parent_paths.clone(),
-            decision_path_for_approval: Some(decision_path.clone()),
-            artifacts_dir: opts.artifacts_dir.clone(),
-        };
-        match dpp::verify::verify_file(&appr_path, &appr_opts) {
-            Ok(r) if r.valid => {}
-            Ok(r) => {
-                let _ = writeln!(
-                    std::io::stderr(),
-                    "[FAIL] approval does not verify: {}",
-                    r.errors.join("; ")
-                );
-                return ExitCode::from(1);
-            }
+    // 4. Approvals: verify every supplied file; collect predicates.
+    // Base rule uses the first approval (historical behavior); trust rules
+    // use all of them (quorum counts distinct approver DIDs).
+    let mut approvals: Vec<dpp::approval::ApprovalPredicate> = Vec::new();
+    for appr_path in &args.approval {
+        match verify_one_approval(appr_path, &decision_path, &opts) {
+            Ok(ap) => approvals.push(ap),
+            Err(code) => return code,
+        }
+    }
+    let missing_approval = policy.require_human_approval && approvals.is_empty();
+    // 5. Evaluate base rules, then trust rules over the verified graph.
+    let mut violations =
+        dpp::policy::evaluate(&policy, &decision, &counts, approvals.first());
+    if needs_trust(&policy) {
+        match trust_inputs(&decision, &opts, &approvals) {
+            Ok(inputs) => violations.extend(dpp::policy::evaluate_trust(&policy, &inputs)),
             Err(e) => {
                 let _ = writeln!(std::io::stderr(), "[FAIL] {e}");
-                return ExitCode::from(e.exit_code() as u8);
-            }
-        }
-        match load_verified_predicate(&appr_path)
-            .ok()
-            .and_then(|v| dpp::approval::ApprovalPredicate::parse(&v).ok())
-        {
-            Some(ap) => approval_pred = Some(ap),
-            None => {
-                let _ = writeln!(std::io::stderr(), "[FAIL] cannot parse approval predicate");
                 return ExitCode::from(1);
             }
         }
     }
-    // 5. Evaluate rules -> exit 0 or 3.
-    let violations = dpp::policy::evaluate(&policy, &decision, &counts, approval_pred.as_ref());
-    emit_policy_verdict(&rep, &violations, &args.format, false)
+    emit_policy_verdict(&rep, &violations, &args.format, missing_approval)
+}
+
+/// True when any §46.5 trust rule is configured.
+fn needs_trust(policy: &dpp::policy::Policy) -> bool {
+    policy.authorized_frame_authorities.is_some()
+        || policy.authorized_decision_actors.is_some()
+        || policy.authorized_parent_actors.is_some()
+        || !policy.required_roles.is_empty()
+        || policy.approval_quorum.is_some()
+}
+
+/// Verify one approval file against the decision; parse its predicate.
+/// Verification failures exit 1; malformed/usage failures keep their code.
+fn verify_one_approval(
+    appr_path: &std::path::Path,
+    decision_path: &std::path::Path,
+    opts: &VerifyOptions,
+) -> Result<dpp::approval::ApprovalPredicate, ExitCode> {
+    let fail1 = |m: String| {
+        let _ = writeln!(std::io::stderr(), "[FAIL] {m}");
+        ExitCode::from(1)
+    };
+    let appr_opts = VerifyOptions {
+        kind: Kind::Approval,
+        frame_paths: opts.frame_paths.clone(),
+        frame_context_paths: vec![],
+        parent_paths: opts.parent_paths.clone(),
+        decision_path_for_approval: Some(decision_path.to_path_buf()),
+        artifacts_dir: opts.artifacts_dir.clone(),
+    };
+    match dpp::verify::verify_file(appr_path, &appr_opts) {
+        Ok(r) if r.valid => {}
+        Ok(r) => {
+            return Err(fail1(format!(
+                "approval {} does not verify: {}",
+                appr_path.display(),
+                r.errors.join("; ")
+            )))
+        }
+        Err(e) => {
+            let _ = writeln!(std::io::stderr(), "[FAIL] {e}");
+            return Err(ExitCode::from(e.exit_code() as u8));
+        }
+    }
+    load_verified_predicate(appr_path)
+        .ok()
+        .and_then(|v| dpp::approval::ApprovalPredicate::parse(&v).ok())
+        .ok_or_else(|| fail1(format!("cannot parse approval {}", appr_path.display())))
+}
+
+/// Build trust-evaluation inputs from verified files: frame authority of the
+/// root's bound frame, root actor, transitively-referenced parent actors
+/// (content-hash closure; unreferenced supplied files excluded), and all
+/// verified approvals.
+fn trust_inputs(
+    decision: &dpp::decision::DecisionPredicate,
+    opts: &VerifyOptions,
+    approvals: &[dpp::approval::ApprovalPredicate],
+) -> Result<dpp::policy::TrustInputs, VerifyError> {
+    let frame_authority = {
+        let mut found = None;
+        for f in &opts.frame_paths {
+            let pred = load_verified_predicate(f)?;
+            if dpp::frame::frame_hash(&pred)? == decision.frame_hash {
+                found = Some(dpp::frame::FramePredicate::parse(&pred)?.frame_authority.id);
+                break;
+            }
+        }
+        found.ok_or_else(|| {
+            VerifyError::FrameBindingError("bound frame not among --frame inputs".into())
+        })?
+    };
+    // hash -> (actor, parents) over supplied parent files.
+    let mut map: std::collections::HashMap<String, (String, Vec<String>)> =
+        std::collections::HashMap::new();
+    for p in &opts.parent_paths {
+        let pred = load_verified_predicate(p)?;
+        let dp = dpp::decision::DecisionPredicate::parse(&pred)?;
+        map.insert(
+            dpp::decision::decision_hash(&pred)?,
+            (dp.decision_actor.id.clone(), dp.parents().to_vec()),
+        );
+    }
+    let mut seen = std::collections::HashSet::new();
+    let mut stack = decision.parents().to_vec();
+    let mut parent_actors = Vec::new();
+    while let Some(h) = stack.pop() {
+        if !seen.insert(h.clone()) {
+            continue;
+        }
+        if let Some((actor, parents)) = map.get(&h) {
+            parent_actors.push(actor.clone());
+            stack.extend(parents.iter().cloned());
+        }
+    }
+    Ok(dpp::policy::TrustInputs {
+        frame_authority,
+        decision_actor: decision.decision_actor.id.clone(),
+        transitive_parent_actors: parent_actors,
+        approvals: approvals
+            .iter()
+            .map(|a| {
+                (
+                    a.approval_actor.id.clone(),
+                    a.approval_actor.actor_type,
+                    a.result == dpp::approval::ApprovalResult::Approved,
+                )
+            })
+            .collect(),
+    })
 }
 
 /// Render the policy verdict. `missing_approval` short-circuits rule
