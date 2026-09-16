@@ -60,6 +60,7 @@ fn frame_opts(artifacts: Option<PathBuf>) -> VerifyOptions {
         parent_paths: vec![],
         decision_path_for_approval: None,
         artifacts_dir: artifacts,
+        transparency_log: None,
     }
 }
 
@@ -191,6 +192,7 @@ fn decision_sign_verify_roundtrip_with_unresolved() {
         parent_paths: vec![],
         decision_path_for_approval: None,
         artifacts_dir: Some(fx.artifacts.clone()),
+        transparency_log: None,
     };
     let rep = verify_file(&dp, &opts).unwrap();
     assert!(rep.valid, "{:?}", rep.errors);
@@ -266,6 +268,7 @@ fn approval_roundtrip() {
         parent_paths: vec![],
         decision_path_for_approval: Some(dp),
         artifacts_dir: Some(fx.artifacts.clone()),
+        transparency_log: None,
     };
     let rep = verify_file(&ap, &opts).unwrap();
     assert!(rep.valid, "{:?}", rep.errors);

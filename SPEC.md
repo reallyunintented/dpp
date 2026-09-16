@@ -1906,6 +1906,7 @@ The reference implementation applies the following resolved choices to the froze
 36. Counterfactuals (§49, additive `counterfactual/v1`): signed alternate-execution claims (premise candidate + operation, committed result) bound to an exact Decision hash, verified under `--kind counterfactual` with premise closure and result resolution. Emission stays programmatic-only (the §45 CLI ban is reaffirmed); causal-proof labeling is prohibited.
 37. Selective disclosure (§50): salted redaction transport (`redaction/v1` attestation, closed concealable-field list, salts as secret key material) plus Ristretto Schnorr/DLEQ equality proofs over a `dpp-disclosure/1.0` package, verified under `--kind disclosure`. No withheld-subgraph validity proofs, no range proofs; salt reuse or leakage destroys hiding.
 38. Endorsement quorum (§46.6, `dpp-policy/1.2`): threshold agreement over fully-verified frame endorsements with DID-distinct counting, self-endorsement exclusion, and optional endorser allow-list. Threshold *signing* (`frame/v2`) is deliberately deferred with rationale recorded in-spec.
+39. Transparency++ (§47.5/§47.6, §46.7): RFC 6962 consistency proofs via dual-mode `dpp transparency consistency` (prefix validation on emit, exact-size binding), witness-cosigned roots (`witness/v1`, genesis log-id, stale/cross-log fail-closed), and whole-graph `require_transparency_inclusion` (`dpp-policy/1.3`, CLI-supplied log, per-missing-hash violations).
 
 ---
 
@@ -2106,6 +2107,36 @@ Violation codes: `unauthorized-frame-authority`,
 §46.1–46.4 apply unchanged.
 
 ---
+
+
+## 46.7 Transparency inclusion (`dpp-policy/1.3`)
+
+Whole-graph anchoring as an acceptance gate: the decision hash, its frame
+hash, and every transitively referenced parent and parent-frame hash MUST
+each appear in the supplied transparency log.
+
+```json
+{"policy_version": "dpp-policy/1.3", "require_transparency_inclusion": true}
+```
+
+```bash
+dpp policy --decision d.dpp.json --frame f.dpp.json … \
+  --policy p.json --transparency-log audit-log.jsonl
+```
+
+- The rule is boolean-shaped; the log travels on the CLI (`--transparency-log`),
+  not in the policy file — paths don't travel, digests do. A set rule with
+  no supplied log is a violation (the policy demands evidence the caller
+  didn't bring), not a usage error.
+- Evaluation reuses the already-verified graph (all hashes known
+  post-verify); the log is read with the standard strictness. Each missing
+  hash yields a `transparency-inclusion-missing` violation; exit code stays 3.
+- Version contract per precedent: `1.0`–`1.2` parse unchanged; the rule
+  under older versions is a parse error.
+- What it proves: each committed hash existed in that log file at verify
+  time. It proves nothing about log integrity (see §47 trust statement),
+  entry validity, or who anchored what.
+
 
 # 47. Transparency Log
 
@@ -2513,3 +2544,71 @@ deployments can get from agreement + allow-lists. This specification
 chooses threshold agreement and records threshold signing as deferred, to
 be revisited only if unilateral creation (rather than undetected agreement
 failure) becomes the threat to kill.
+
+## 47.5 Consistency proofs (RFC 6962 §2.1.2)
+
+A consistency proof shows the log at `old_size` is a prefix of the log at
+`new_size` — i.e. history was only appended to, never rewritten. Old trees
+are reconstructible from log prefixes, so proofs compute from the log
+alone:
+
+```bash
+# Emit: prove log[0..old_size) prefixes the current log
+dpp transparency consistency --log log.jsonl \
+  --old-root sha256:… --old-size 3 --output cproof.json
+# Verify a proof document
+dpp transparency consistency --log log.jsonl \
+  --old-root sha256:… --old-size 3 --proof cproof.json
+```
+
+Proof document (`dpp-consistency-proof/1.0`): exactly `proof_version`,
+`old_root`, `old_size`, `new_size`, `new_root`, `nodes[]` (bare hex,
+leaf-to-verification order per the RFC node set). Emitting first recomputes
+the prefix root and compares it to `--old-root`: a wrong old root is a
+failure (exit 1), never a proof of a lie. Verification recomputes both
+roots from the log and the node set and compares all four bindings
+(old/new root × old/new size). Any fork, rewrite, or truncation of the
+first `old_size` entries breaks verification. Proofs bind to exact sizes;
+after further appends, regenerate. Exit codes follow the transparency
+convention: `0` consistent · `1` inconsistent/invalid · `2` usage,
+malformed input, or resource-limit refusal.
+
+## 47.6 Witness-cosigned roots
+
+A witness attests it saw a particular log state. New additive predicate
+(`witness/v1`); v1 semantics untouched:
+
+```json
+{
+  "predicateType": "https://github.com/reallyunintended/dpp/predicate/witness/v1",
+  "predicate": {
+    "log_id": "sha256:<genesis entry bytes>",
+    "root": "sha256:<tree root>",
+    "tree_size": 42,
+    "witness": {"id": "did:key:z6Mk…", "type": "system"},
+    "statement": "Quarterly witness cosign.",
+    "timestamp": 1760000000
+  }
+}
+```
+
+- `log_id` is SHA256 of the first entry's canonical bytes (genesis
+  binding). It kills cross-log replay with no extra flags; empty logs are
+  unwitnessable by construction.
+- Subject is `{name: "transparency-root", digest: {sha256: <root-hex>}}`.
+  `statement` is optional, non-empty when present.
+
+```bash
+dpp witness-cosign --log log.jsonl --key witness.key \
+  [--statement "..."] --output w.dpp.json
+
+dpp verify w.dpp.json --kind witness --log log.jsonl
+```
+
+Signing recomputes root and size from the log; verification checks
+signature, canonicality, schema, subject, recomputes the log-id/root/size
+from the supplied `--log`, and compares all three. A witness for a stale
+root, a wrong size, or another log fails closed. Witnesses say nothing
+about entry *validity* — only that this witness saw that root at that
+size. Multi-witness operation is multiple attestations; quorum semantics
+over witnesses belong to policy, not here.

@@ -1,0 +1,24 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/reallyunintended/dpp/schema/witness.json",
+  "$title": "DPP Witness Predicate v1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["log_id", "root", "tree_size", "witness", "timestamp"],
+  "properties": {
+    "log_id": {"type": "string", "pattern": "^sha256:[0-9a-f]{64}$"},
+    "root": {"type": "string", "pattern": "^sha256:[0-9a-f]{64}$"},
+    "tree_size": {"type": "integer", "minimum": 1},
+    "witness": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "type"],
+      "properties": {
+        "id": {"type": "string", "pattern": "^did:key:z[1-9A-HJ-NP-Za-km-z]+$"},
+        "type": {"type": "string", "enum": ["human", "ai", "system"]}
+      }
+    },
+    "statement": {"type": "string", "minLength": 1},
+    "timestamp": {"type": "integer", "minimum": 0}
+  }
+}

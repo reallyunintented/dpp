@@ -74,6 +74,7 @@ fn report_shape_matches_published_schema() {
             parent_paths: vec![],
             decision_path_for_approval: None,
             artifacts_dir: Some(art),
+            transparency_log: None,
         },
     )
     .unwrap();
@@ -145,6 +146,7 @@ fn fixtures_dpp_golden_pair_verifies() {
             parent_paths: vec![],
             decision_path_for_approval: None,
             artifacts_dir: None,
+            transparency_log: None,
         },
     )
     .unwrap();

@@ -1,0 +1,19 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/reallyunintended/dpp/schema/consistency-proof.json",
+  "$title": "DPP Transparency Consistency Proof",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["proof_version", "old_root", "old_size", "new_size", "new_root", "nodes"],
+  "properties": {
+    "proof_version": {"const": "dpp-consistency-proof/1.0"},
+    "old_root": {"type": "string", "pattern": "^sha256:[0-9a-f]{64}$"},
+    "old_size": {"type": "integer", "minimum": 1},
+    "new_size": {"type": "integer", "minimum": 1},
+    "new_root": {"type": "string", "pattern": "^sha256:[0-9a-f]{64}$"},
+    "nodes": {
+      "type": "array",
+      "items": {"type": "string", "pattern": "^[0-9a-f]{64}$"}
+    }
+  }
+}

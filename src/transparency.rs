@@ -412,6 +412,11 @@ mod tests {
             .collect()
     }
 
+    /// Shared fixture leaves for the consistency test module.
+    pub(crate) fn leaves_for_test(n: usize) -> Vec<[u8; 32]> {
+        leaves(n)
+    }
+
     #[test]
     fn proofs_verify_at_all_sizes() {
         for n in 1..=9usize {
@@ -452,5 +457,223 @@ mod tests {
         bad[10] ^= 0x01;
         // Flipped byte either breaks JSON or canonicality.
         assert!(parse_entry_line(&bad, 0).is_err());
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Consistency proofs (RFC 6962 §2.1.2): log[0..old_size) prefixes the log.
+// ---------------------------------------------------------------------------
+
+pub const CONSISTENCY_PROOF_VERSION: &str = "dpp-consistency-proof/1.0";
+
+/// Genesis log-id: SHA256 of the first entry's canonical bytes. Empty logs
+/// have no id and are unwitnessable.
+pub fn log_id(entries: &[Entry]) -> Result<[u8; 32], VerifyError> {
+    let first = entries.first().ok_or_else(|| {
+        VerifyError::ParseError("empty log has no id".into())
+    })?;
+    let bytes = entry_bytes(first)?;
+    let mut h = Sha256::new();
+    h.update(&bytes);
+    Ok(h.finalize().into())
+}
+
+fn largest_pow2_lt(n: usize) -> usize {
+    debug_assert!(n >= 2);
+    let mut k = 1;
+    while k * 2 < n {
+        k *= 2;
+    }
+    k
+}
+
+fn subproof(
+    leaves: &[[u8; 32]],
+    offset: usize,
+    m: usize,
+    n: usize,
+    proof: &mut Vec<[u8; 32]>,
+) {
+    // Nodes proving leaves[offset..offset+m) prefixes leaves[offset..offset+n).
+    if m == n {
+        return;
+    }
+    let k = largest_pow2_lt(n);
+    if m <= k {
+        subproof(leaves, offset, m, k, proof);
+        proof.push(tree_root(&leaves[offset + k..offset + n]).expect("non-empty slice"));
+    } else {
+        proof.push(tree_root(&leaves[offset..offset + k]).expect("non-empty slice"));
+        subproof(leaves, offset + k, m - k, n - k, proof);
+    }
+}
+
+/// RFC 6962 consistency node set for old_size within leaves.
+pub fn consistency_proof(
+    leaves: &[[u8; 32]],
+    old_size: usize,
+) -> Result<Vec<[u8; 32]>, VerifyError> {
+    if old_size == 0 || old_size > leaves.len() || leaves.is_empty() {
+        return Err(VerifyError::ParseError(
+            "consistency needs 1 <= old_size <= log size".into(),
+        ));
+    }
+    let mut proof = Vec::new();
+    subproof(leaves, 0, old_size, leaves.len(), &mut proof);
+    Ok(proof)
+}
+
+/// Verify: recompute both roots and the exact node set, compare everything.
+/// With the full log available this is strictly stronger than trusting nodes.
+pub fn verify_consistency(
+    leaves: &[[u8; 32]],
+    old_root: &[u8; 32],
+    old_size: usize,
+    proof: &[[u8; 32]],
+    new_root: &[u8; 32],
+) -> bool {
+    let n = leaves.len();
+    if old_size == 0 || old_size > n || n == 0 {
+        return false;
+    }
+    let (Some(comp_new), Some(comp_old)) = (tree_root(leaves), tree_root(&leaves[..old_size]))
+    else {
+        return false;
+    };
+    if &comp_new != new_root || &comp_old != old_root {
+        return false;
+    }
+    match consistency_proof(leaves, old_size) {
+        Ok(expected) => expected.as_slice() == proof,
+        Err(_) => false,
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ConsistencyProof {
+    pub old_root: String,
+    pub old_size: u64,
+    pub new_size: u64,
+    pub new_root: String,
+    pub nodes: Vec<String>,
+}
+
+pub fn parse_consistency_proof(value: &Value) -> Result<ConsistencyProof, VerifyError> {
+    let obj = value.as_object().ok_or_else(|| {
+        VerifyError::ParseError("consistency proof must be an object".into())
+    })?;
+    for k in obj.keys() {
+        if ![
+            "proof_version",
+            "old_root",
+            "old_size",
+            "new_size",
+            "new_root",
+            "nodes",
+        ]
+        .contains(&k.as_str())
+        {
+            return Err(VerifyError::ParseError(format!(
+                "unknown consistency proof field: {k}"
+            )));
+        }
+    }
+    let version = obj
+        .get("proof_version")
+        .and_then(Value::as_str)
+        .ok_or_else(|| VerifyError::ParseError("proof_version must be a string".into()))?;
+    if version != CONSISTENCY_PROOF_VERSION {
+        return Err(VerifyError::UnsupportedError(format!(
+            "unsupported consistency proof version: {version}"
+        )));
+    }
+    let get_digest = |k: &str| {
+        let s = obj.get(k).and_then(Value::as_str).ok_or_else(|| {
+            VerifyError::ParseError(format!("{k} must be a string"))
+        })?;
+        if !crate::model::is_digest_str(s) {
+            return Err(VerifyError::ParseError(format!("{k} must be sha256:<hex>")));
+        }
+        Ok(s.to_string())
+    };
+    let get_size = |k: &str| {
+        obj.get(k).and_then(Value::as_u64).ok_or_else(|| {
+            VerifyError::ParseError(format!("{k} must be a non-negative integer"))
+        })
+    };
+    let old_size = get_size("old_size")?;
+    let new_size = get_size("new_size")?;
+    if old_size == 0 || old_size > new_size || new_size == 0 {
+        return Err(VerifyError::ParseError(
+            "need 1 <= old_size <= new_size".into(),
+        ));
+    }
+    let nodes = obj
+        .get("nodes")
+        .and_then(Value::as_array)
+        .ok_or_else(|| VerifyError::ParseError("nodes must be an array".into()))?;
+    let mut out = Vec::with_capacity(nodes.len());
+    for s in nodes {
+        let hex = s.as_str().ok_or_else(|| {
+            VerifyError::ParseError("nodes must be hex strings".into())
+        })?;
+        hex_decode64(hex)?;
+        out.push(hex.to_string());
+    }
+    Ok(ConsistencyProof {
+        old_root: get_digest("old_root")?,
+        old_size,
+        new_size,
+        new_root: get_digest("new_root")?,
+        nodes: out,
+    })
+}
+
+pub fn render_consistency_proof(proof: &ConsistencyProof) -> Value {
+    json!({
+        "proof_version": CONSISTENCY_PROOF_VERSION,
+        "old_root": proof.old_root,
+        "old_size": proof.old_size,
+        "new_size": proof.new_size,
+        "new_root": proof.new_root,
+        "nodes": proof.nodes,
+    })
+}
+
+#[cfg(test)]
+mod consistency_tests {
+    use super::*;
+    use crate::transparency::tests::leaves_for_test;
+
+    #[test]
+    fn consistency_matrix() {
+        // Every (old, new) pair with 1 <= old <= new <= 9 verifies, and the
+        // proof is non-trivial exactly when old < new... (empty iff equal).
+        for n in 1..=9usize {
+            let ls = leaves_for_test(n);
+            for old in 1..=n {
+                let proof = consistency_proof(&ls, old).unwrap();
+                assert_eq!(proof.is_empty(), old == n);
+                let old_root = tree_root(&ls[..old]).unwrap();
+                let new_root = tree_root(&ls).unwrap();
+                assert!(verify_consistency(&ls, &old_root, old, &proof, &new_root));
+                // Truncated node set fails (unless already empty).
+                if !proof.is_empty() {
+                    assert!(!verify_consistency(&ls, &old_root, old, &proof[..proof.len() - 1], &new_root));
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn fork_detected() {
+        let mut ls = leaves_for_test(4);
+        let proof = consistency_proof(&ls, 2).unwrap();
+        let old_root = tree_root(&ls[..2]).unwrap();
+        let new_root = tree_root(&ls).unwrap();
+        assert!(verify_consistency(&ls, &old_root, 2, &proof, &new_root));
+        // Rewrite history: flip a leaf in the prefix.
+        ls[0] = ls[1];
+        assert!(!verify_consistency(&ls, &old_root, 2, &proof, &new_root));
     }
 }

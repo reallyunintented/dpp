@@ -79,6 +79,7 @@ fn propose_sign_roundtrip_with_artifacts() {
             parent_paths: vec![],
             decision_path_for_approval: None,
             artifacts_dir: Some(k.art.clone()),
+            transparency_log: None,
         },
     )
     .unwrap();
@@ -181,6 +182,7 @@ fn end_opts(frame: PathBuf, art: PathBuf) -> VerifyOptions {
         parent_paths: vec![],
         decision_path_for_approval: None,
         artifacts_dir: Some(art),
+        transparency_log: None,
     }
 }
 
@@ -328,6 +330,7 @@ fn golden_authority_fixture() {
             parent_paths: vec![],
             decision_path_for_approval: None,
             artifacts_dir: Some(dir.path().to_path_buf()),
+            transparency_log: None,
         },
     )
     .unwrap();

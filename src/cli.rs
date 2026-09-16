@@ -28,6 +28,8 @@ pub enum Command {
     FrameSign(FrameSignArgs),
     /// Countersign agreement with an exact Frame hash.
     Endorse(EndorseArgs),
+    /// Witness a transparency log state (root + size).
+    WitnessCosign(WitnessCosignArgs),
     /// Build a disclosure package from a redaction attestation + salts.
     Disclose(DiscloseArgs),
     // NOTE: `dpp sign` uses an order-sensitive reject-scope grammar and is
@@ -40,7 +42,8 @@ pub struct VerifyArgs {
     /// Attestation file to verify.
     pub file: PathBuf,
     /// Semantic validation profile: frame | decision | approval |
-    /// endorsement | counterfactual (required).
+    /// endorsement | counterfactual | redaction | witness | disclosure.
+    /// Disclosure packages are verified by a dedicated handler (required).
     #[arg(long)]
     pub kind: Option<String>,
     /// Root frame (decision) / dependency frames; repeatable.
@@ -58,6 +61,9 @@ pub struct VerifyArgs {
     /// Artifact directory (closed set when supplied).
     #[arg(long)]
     pub artifacts: Option<PathBuf>,
+    /// Transparency log file (for --kind witness).
+    #[arg(long)]
+    pub log: Option<PathBuf>,
     /// Output format: text | json.
     #[arg(long, default_value = "text")]
     pub format: String,
@@ -162,6 +168,9 @@ pub struct PolicyArgs {
     /// Endorsement attestations for endorsement quorum; repeatable.
     #[arg(long)]
     pub endorsement: Vec<PathBuf>,
+    /// Transparency log for the transparency-inclusion rule.
+    #[arg(long, name = "transparency-log")]
+    pub transparency_log: Option<PathBuf>,
     /// Output format: text | json.
     #[arg(long, default_value = "text")]
     pub format: String,
@@ -183,6 +192,8 @@ pub enum TransparencyCmd {
     Verify(TransparencyVerifyArgs),
     /// Print the current log root and size.
     Root(TransparencyRootArgs),
+    /// Prove or verify that an old log state prefixes the current log.
+    Consistency(TransparencyConsistencyArgs),
 }
 
 #[derive(Debug, Args)]
@@ -333,6 +344,44 @@ pub struct DiscloseArgs {
     #[arg(long)]
     pub dleq: Vec<String>,
     /// Output package path.
+    #[arg(long)]
+    pub output: Option<PathBuf>,
+}
+
+#[derive(Debug, Args)]
+pub struct TransparencyConsistencyArgs {
+    /// Transparency log file.
+    #[arg(long)]
+    pub log: Option<PathBuf>,
+    /// Previously observed root (sha256:<hex>).
+    #[arg(long, name = "old-root")]
+    pub old_root: Option<String>,
+    /// Previously observed size.
+    #[arg(long, name = "old-size")]
+    pub old_size: Option<u64>,
+    /// Emit the proof here (without --proof).
+    #[arg(long)]
+    pub output: Option<PathBuf>,
+    /// Verify this proof document (with --proof).
+    #[arg(long)]
+    pub proof: Option<PathBuf>,
+}
+
+#[derive(Debug, Parser)]
+pub struct WitnessCosignArgs {
+    /// Transparency log file.
+    #[arg(long)]
+    pub log: Option<PathBuf>,
+    /// Witness signing key.
+    #[arg(long)]
+    pub key: Option<PathBuf>,
+    /// Optional non-empty statement.
+    #[arg(long)]
+    pub statement: Option<String>,
+    /// Unix timestamp override (default: now).
+    #[arg(long)]
+    pub timestamp: Option<i64>,
+    /// Output envelope path.
     #[arg(long)]
     pub output: Option<PathBuf>,
 }

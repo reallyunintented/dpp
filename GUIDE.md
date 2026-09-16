@@ -325,6 +325,26 @@ rule is optional; an absent rule is unchecked:
 The policy command never relaxes verification: cryptographically invalid
 input never reaches rule evaluation.
 
+### Anchored graphs (`dpp-policy/1.3`)
+
+```bash
+cat > anchored.json <<'JSON'
+{"policy_version": "dpp-policy/1.3",
+ "require_transparency_inclusion": true}
+JSON
+
+dpp policy --decision d4.dpp.json --frame frame.dpp.json \
+  --parent d1.dpp.json --artifacts art --policy anchored.json \
+  --transparency-log audit-log.jsonl
+```
+
+The decision hash, its frame hash, and every transitively referenced parent
+and parent-frame hash must each appear in the supplied log — one
+`transparency-inclusion-missing` violation per absent hash. No log supplied
+is itself a violation (the policy demands evidence you didn't bring), not a
+usage error. What it proves: each hash existed in *that log file* — nothing
+about log integrity or who anchored what.
+
 ### Trust: who may speak (`dpp-policy/1.1`)
 
 Quality gates ask *what* is acceptable; trust rules ask *who* is acceptable.
@@ -419,6 +439,35 @@ dpp transparency root --log log.jsonl
   cannot detect a value-level rewrite (the rewritten file is self-consistent)
   — keep proofs/roots somewhere the log operator cannot rewrite, or this is
   just an ordered notebook. File integrity remains the operator's job.
+
+### Consistency: proving history only grew
+
+```bash
+dpp transparency consistency --log log.jsonl \
+  --old-root sha256:<…> --old-size 3 --output cproof.json
+dpp transparency consistency --log log.jsonl \
+  --old-root sha256:<…> --old-size 3 --proof cproof.json
+```
+
+Without `--proof` the command emits a proof (after validating the old root
+against the log prefix — a wrong old root fails instead of proving a lie);
+with `--proof` it verifies. Proofs bind exact sizes: after further appends,
+regenerate. Any fork, rewrite, or truncation of the first `old_size`
+entries fails verification.
+
+### Witnesses: signed sightings of a log state
+
+```bash
+dpp witness-cosign --log log.jsonl --key witness.key \
+  --statement "Quarterly cosign." --output w.dpp.json
+
+dpp verify w.dpp.json --kind witness --log log.jsonl
+```
+
+The witness binds a genesis-derived log-id, the root, and the size — so a
+stale root, a wrong size, or a replay against another log all fail closed.
+Witnesses say nothing about entry *validity*. Several witnesses = several
+attestations; quorum over them is policy's business, not the log's.
 
 ## 10. External authorities: propose, sign, countersign
 

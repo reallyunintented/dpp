@@ -119,6 +119,7 @@ fn red_opts(k: &Kit) -> VerifyOptions {
         parent_paths: vec![],
         decision_path_for_approval: Some(k.dec.clone()),
         artifacts_dir: Some(k.art.clone()),
+        transparency_log: None,
     }
 }
 

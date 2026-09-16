@@ -1,0 +1,10 @@
+{
+  "new_root": "sha256:97862235766e926d5fe088d3c1c1ae36d028a907ac289bade3db79a60da731a6",
+  "new_size": 3,
+  "nodes": [
+    "35b547f679dee34438d48f181b5673512ff80db1018994a0a92d63b1b02d40a7"
+  ],
+  "old_root": "sha256:485e1ff3746c4966a70a0775e6cdbece6426a142481a9731a4836ebe8c3871f7",
+  "old_size": 2,
+  "proof_version": "dpp-consistency-proof/1.0"
+}

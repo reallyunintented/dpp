@@ -488,6 +488,7 @@ pub fn pre_verify_decision_graph(
             parent_paths: parents,
             decision_path_for_approval: None,
             artifacts_dir: artifacts.map(|p| p.to_path_buf()),
+            transparency_log: None,
         };
         let rep = crate::verify::verify_file(pd, &opts)?;
         if !rep.valid {

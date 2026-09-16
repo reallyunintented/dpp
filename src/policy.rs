@@ -10,6 +10,7 @@ use serde_json::Value;
 pub const POLICY_VERSION: &str = "dpp-policy/1.0";
 pub const POLICY_VERSION_11: &str = "dpp-policy/1.1";
 pub const POLICY_VERSION_12: &str = "dpp-policy/1.2";
+pub const POLICY_VERSION_13: &str = "dpp-policy/1.3";
 pub const MAX_POLICY_BYTES: usize = 1024 * 1024;
 
 #[derive(Debug, Clone, Default)]
@@ -38,6 +39,8 @@ pub struct Policy {
     pub approval_quorum: Option<QuorumRule>,
     pub is_v12: bool,
     pub endorsement_quorum: Option<EndorsementQuorumRule>,
+    pub is_v13: bool,
+    pub require_transparency_inclusion: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -55,9 +58,9 @@ impl Violation {
     }
 }
 
-/// Strict policy-document parse: `policy_version` 1.0, 1.1, or 1.2,
-/// correct types, no nulls, no unknown fields. Trust fields (§46.5) require
-/// ≥1.1; quorum fields (§46.6) require 1.2.
+/// Strict policy-document parse: `policy_version` 1.0–1.3, correct types,
+/// no nulls, no unknown fields. Trust fields (§46.5) require ≥1.1, quorum
+/// fields (§46.6) require 1.2, transparency inclusion (§46.7) requires 1.3.
 pub fn parse_policy(value: &Value) -> Result<Policy, VerifyError> {
     let obj = value.as_object().ok_or_else(|| {
         VerifyError::ParseError("policy document must be an object".into())
@@ -76,6 +79,7 @@ pub fn parse_policy(value: &Value) -> Result<Policy, VerifyError> {
                 | "required_roles"
                 | "approval_quorum"
                 | "endorsement_quorum"
+                | "require_transparency_inclusion"
         ) {
             return Err(VerifyError::ParseError(format!("unknown policy field: {k}")));
         }
@@ -84,13 +88,20 @@ pub fn parse_policy(value: &Value) -> Result<Policy, VerifyError> {
         .get("policy_version")
         .and_then(Value::as_str)
         .ok_or_else(|| VerifyError::ParseError("policy_version must be a string".into()))?;
-    if version != POLICY_VERSION && version != POLICY_VERSION_11 && version != POLICY_VERSION_12 {
+    if version != POLICY_VERSION
+        && version != POLICY_VERSION_11
+        && version != POLICY_VERSION_12
+        && version != POLICY_VERSION_13
+    {
         return Err(VerifyError::UnsupportedError(format!(
             "unsupported policy version: {version}"
         )));
     }
-    let is_v11 = version == POLICY_VERSION_11 || version == POLICY_VERSION_12;
-    let is_v12 = version == POLICY_VERSION_12;
+    let is_v11 = version == POLICY_VERSION_11
+        || version == POLICY_VERSION_12
+        || version == POLICY_VERSION_13;
+    let is_v12 = version == POLICY_VERSION_12 || version == POLICY_VERSION_13;
+    let is_v13 = version == POLICY_VERSION_13;
     let has_trust = [
         "authorized_frame_authorities",
         "authorized_decision_actors",
@@ -108,7 +119,12 @@ pub fn parse_policy(value: &Value) -> Result<Policy, VerifyError> {
     }
     if obj.contains_key("endorsement_quorum") && !is_v12 {
         return Err(VerifyError::ParseError(
-            "endorsement quorum requires policy_version dpp-policy/1.2".into(),
+            "endorsement quorum requires policy_version dpp-policy/1.2 or later".into(),
+        ));
+    }
+    if obj.contains_key("require_transparency_inclusion") && !is_v13 {
+        return Err(VerifyError::ParseError(
+            "transparency inclusion requires policy_version dpp-policy/1.3".into(),
         ));
     }
     let mut policy = Policy::default();
@@ -130,6 +146,12 @@ pub fn parse_policy(value: &Value) -> Result<Policy, VerifyError> {
     }
     policy.is_v11 = is_v11;
     policy.is_v12 = is_v12;
+    policy.is_v13 = is_v13;
+    if let Some(v) = obj.get("require_transparency_inclusion") {
+        policy.require_transparency_inclusion = v.as_bool().ok_or_else(|| {
+            VerifyError::ParseError("require_transparency_inclusion must be a boolean".into())
+        })?;
+    }
     if let Some(v) = obj.get("endorsement_quorum") {
         let qo = v.as_object().ok_or_else(|| {
             VerifyError::ParseError("endorsement_quorum must be an object".into())
@@ -656,4 +678,35 @@ mod quorum_tests {
         let v = evaluate_endorsement_quorum(&p, &fa, &[e1]);
         assert!(v.is_empty());
     }
+}
+
+/// Evaluate §46.7 whole-graph transparency inclusion: every required hash
+/// (decision, frame, transitive parents and parent frames) must appear in
+/// the anchored set. One violation per missing hash (capped with a summary
+/// past 100 so reports stay bounded on huge graphs).
+pub fn evaluate_transparency_inclusion(
+    required: &[String],
+    anchored: &std::collections::HashSet<String>,
+) -> Vec<Violation> {
+    const CAP: usize = 100;
+    let mut out = Vec::new();
+    let mut missing = 0usize;
+    for h in required {
+        if !anchored.contains(h) {
+            missing += 1;
+            if out.len() < CAP {
+                out.push(Violation::new(
+                    "transparency-inclusion-missing",
+                    format!("graph hash not anchored: {h}"),
+                ));
+            }
+        }
+    }
+    if missing > out.len() {
+        out.push(Violation::new(
+            "transparency-inclusion-missing",
+            format!("and {} more unanchored graph hashes", missing - out.len()),
+        ));
+    }
+    out
 }

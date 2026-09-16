@@ -51,7 +51,9 @@ timestamping of content hashes in a local Merkle transparency log
 (programmatic-only, never causal proofs) are SPEC §49 and GUIDE §11.
 Selective disclosure (salted redaction + Ristretto equality proofs,
 SPEC §50, GUIDE §12) exhibits parts of a decision while keeping the rest
-hidden — with no withheld-validity proofs. External systems become frame authorities
+hidden — with no withheld-validity proofs. Transparency grows teeth:
+consistency proofs, witness-cosigned roots, and a whole-graph inclusion
+policy rule (`dpp-policy/1.3`). External systems become frame authorities
 without sharing keys via `dpp frame-propose` / `dpp frame-sign`, and exhibit
 independence by countersigning frames (`dpp endorse`, SPEC §48, GUIDE §10).
 

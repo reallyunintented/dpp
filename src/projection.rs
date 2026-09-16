@@ -24,6 +24,18 @@ pub fn expected_decision_subject(decision_hash: &str) -> Result<Value, VerifyErr
     Ok(json!([{"name": "decision", "digest": {"sha256": hex}}]))
 }
 
+/// Transparency-root subject for witness attestations: the attestation is
+/// *about* that log state.
+pub fn expected_transparency_subject(root: &str) -> Result<Value, VerifyError> {
+    let hex = root.strip_prefix("sha256:").ok_or_else(|| {
+        VerifyError::HashBindingError("root must be sha256-prefixed".into())
+    })?;
+    if !is_bare_hex64(hex) {
+        return Err(VerifyError::HashBindingError("bad root hex".into()));
+    }
+    Ok(json!([{"name": "transparency-root", "digest": {"sha256": hex}}]))
+}
+
 /// Subject must be exactly one entry with exactly name+digest{sha256}.
 pub fn check_subject(actual: &Value, expected: &Value) -> Result<(), VerifyError> {
     // Structural gate first for a precise error category.

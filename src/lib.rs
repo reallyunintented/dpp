@@ -20,4 +20,5 @@ pub mod redaction;
 pub mod sign;
 pub mod transparency;
 pub mod verify;
+pub mod witness;
 pub mod zk;

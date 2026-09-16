@@ -76,6 +76,7 @@ fn decision_opts(fx: &Fixture) -> VerifyOptions {
         parent_paths: vec![],
         decision_path_for_approval: None,
         artifacts_dir: Some(fx.artifacts.clone()),
+        transparency_log: None,
     }
 }
 
@@ -89,6 +90,7 @@ fn valid_frame_verifies() {
         parent_paths: vec![],
         decision_path_for_approval: None,
         artifacts_dir: Some(fx.artifacts.clone()),
+        transparency_log: None,
     };
     let rep = verify_file(&fx.frame_path, &opts).unwrap();
     assert!(rep.valid, "errors: {:?}", rep.errors);
@@ -135,6 +137,7 @@ fn kind_mismatch_fails() {
         parent_paths: vec![],
         decision_path_for_approval: None,
         artifacts_dir: None,
+        transparency_log: None,
     };
     let res = verify_file(&fx.decision_path, &opts);
     // Either an exit-2 Err or an invalid report.
@@ -154,6 +157,7 @@ fn missing_frame_fails() {
         parent_paths: vec![],
         decision_path_for_approval: None,
         artifacts_dir: None,
+        transparency_log: None,
     };
     let res = verify_file(&fx.decision_path, &opts).unwrap();
     assert!(!res.valid);
@@ -169,6 +173,7 @@ fn structural_only_without_artifacts_warns() {
         parent_paths: vec![],
         decision_path_for_approval: None,
         artifacts_dir: None,
+        transparency_log: None,
     };
     let rep = verify_file(&fx.decision_path, &opts).unwrap();
     assert!(rep.valid);
@@ -201,6 +206,7 @@ fn duplicate_property_rejected() {
         parent_paths: vec![],
         decision_path_for_approval: None,
         artifacts_dir: None,
+        transparency_log: None,
     };
     let res = verify_file(&bad, &opts);
     match res {

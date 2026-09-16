@@ -80,6 +80,7 @@ fn cf_opts(k: &Kit, cf_dec: PathBuf) -> VerifyOptions {
         parent_paths: vec![],
         decision_path_for_approval: Some(cf_dec),
         artifacts_dir: Some(k.art.clone()),
+        transparency_log: None,
     }
 }
 
@@ -167,6 +168,7 @@ fn missing_decision_arg_is_usage_error() {
         parent_paths: vec![],
         decision_path_for_approval: None,
         artifacts_dir: None,
+        transparency_log: None,
     };
     assert!(matches!(
         verify_file(&p, &opts),
@@ -245,6 +247,7 @@ fn counterfactual_never_satisfies_accounting() {
         parent_paths: vec![],
         decision_path_for_approval: None,
         artifacts_dir: Some(k.art.clone()),
+        transparency_log: None,
     };
     assert!(invalid(verify_file(&hp, &opts)));
 }
@@ -298,6 +301,7 @@ fn golden_counterfactual_fixture() {
             parent_paths: vec![mg("d1.dpp.json"), mg("d2.dpp.json"), mg("d3.dpp.json")],
             decision_path_for_approval: Some(mg("d4.dpp.json")),
             artifacts_dir: Some(dir.path().to_path_buf()),
+            transparency_log: None,
         },
     )
     .unwrap();

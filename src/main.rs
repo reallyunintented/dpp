@@ -22,6 +22,7 @@ fn main() -> ExitCode {
         Command::FramePropose(args) => run_frame_propose(args),
         Command::FrameSign(args) => run_frame_sign(args),
         Command::Endorse(args) => run_endorse(args),
+        Command::WitnessCosign(args) => run_witness_cosign(args),
         Command::Disclose(args) => run_disclose(args),
     }
 }
@@ -251,6 +252,7 @@ fn run_approve(args: dpp::cli::ApproveArgs) -> ExitCode {
         parent_paths: args.parent,
         decision_path_for_approval: None,
         artifacts_dir: args.artifacts,
+        transparency_log: None,
     };
     let rep = match dpp::verify::verify_file(&decision_path, &opts) {
         Ok(r) => r,
@@ -295,7 +297,7 @@ fn run_verify(args: dpp::cli::VerifyArgs) -> ExitCode {
     let kind_str = match &args.kind {
         Some(k) => k.clone(),
         None => {
-            let _ = writeln!(std::io::stderr(), "[FAIL] --kind is required (frame|decision|approval)");
+            let _ = writeln!(std::io::stderr(), "[FAIL] --kind is required (frame|decision|approval|endorsement|counterfactual|redaction|witness|disclosure)");
             return ExitCode::from(2);
         }
     };
@@ -317,6 +319,7 @@ fn run_verify(args: dpp::cli::VerifyArgs) -> ExitCode {
         parent_paths: args.parent,
         decision_path_for_approval: args.decision,
         artifacts_dir: args.artifacts,
+        transparency_log: args.log,
     };
     match dpp::verify::verify_file(&args.file, &opts) {
         Ok(rep) => {
@@ -380,6 +383,7 @@ fn run_policy(args: dpp::cli::PolicyArgs) -> ExitCode {
         parent_paths: args.parent,
         decision_path_for_approval: None,
         artifacts_dir: args.artifacts,
+        transparency_log: None,
     };
     let rep = match dpp::verify::verify_file(&decision_path, &opts) {
         Ok(r) => r,
@@ -458,6 +462,7 @@ fn run_policy(args: dpp::cli::PolicyArgs) -> ExitCode {
                 parent_paths: vec![],
                 decision_path_for_approval: None,
                 artifacts_dir: opts.artifacts_dir.clone(),
+                transparency_log: None,
             };
             match dpp::verify::verify_file(end_path, &eopts) {
                 Ok(r) if r.valid => {
@@ -483,6 +488,35 @@ fn run_policy(args: dpp::cli::PolicyArgs) -> ExitCode {
         match bound_frame_authority(&opts.frame_paths, &decision.frame_hash) {
             Ok(fa) => violations
                 .extend(dpp::policy::evaluate_endorsement_quorum(&policy, &fa, &endorsers)),
+            Err(e) => {
+                let _ = writeln!(std::io::stderr(), "[FAIL] {e}");
+                return ExitCode::from(1);
+            }
+        }
+    }
+    // 7. Transparency inclusion (§46.7): whole verified graph anchored.
+    if policy.require_transparency_inclusion {
+        let log_path = match &args.transparency_log {
+            Some(p) => p.clone(),
+            None => {
+                violations.push(dpp::policy::Violation {
+                    code: "transparency-inclusion-missing".to_string(),
+                    message: "policy requires transparency inclusion but no --transparency-log supplied".to_string(),
+                });
+                return emit_policy_verdict(&rep, &violations, &args.format, missing_approval);
+            }
+        };
+        match transparency_graph_hashes(&decision, &opts) {
+            Ok(required) => match read_anchored_hashes(&log_path) {
+                Ok(anchored) => violations.extend(dpp::policy::evaluate_transparency_inclusion(
+                    &required,
+                    &anchored,
+                )),
+                Err(e) => {
+                    let _ = writeln!(std::io::stderr(), "[FAIL] {e}");
+                    return ExitCode::from(e.exit_code() as u8);
+                }
+            },
             Err(e) => {
                 let _ = writeln!(std::io::stderr(), "[FAIL] {e}");
                 return ExitCode::from(1);
@@ -519,6 +553,7 @@ fn verify_one_approval(
         parent_paths: opts.parent_paths.clone(),
         decision_path_for_approval: Some(decision_path.to_path_buf()),
         artifacts_dir: opts.artifacts_dir.clone(),
+        transparency_log: None,
     };
     match dpp::verify::verify_file(appr_path, &appr_opts) {
         Ok(r) if r.valid => {}
@@ -677,6 +712,7 @@ fn run_transparency(args: dpp::cli::TransparencyArgs) -> ExitCode {
         TransparencyCmd::Prove(a) => run_prove(a),
         TransparencyCmd::Verify(a) => run_verify_inclusion(a),
         TransparencyCmd::Root(a) => run_log_root(a),
+        TransparencyCmd::Consistency(a) => run_consistency(a),
     }
 }
 
@@ -1072,6 +1108,7 @@ fn run_endorse(args: dpp::cli::EndorseArgs) -> ExitCode {
         parent_paths: vec![],
         decision_path_for_approval: None,
         artifacts_dir: args.artifacts.clone(),
+        transparency_log: None,
     };
     let frep = match dpp::verify::verify_file(&frame_path, &fopts) {
         Ok(r) => r,
@@ -1451,6 +1488,7 @@ fn run_disclosure_verify(args: dpp::cli::VerifyArgs) -> ExitCode {
         parent_paths: args.parent,
         decision_path_for_approval: args.decision,
         artifacts_dir: args.artifacts,
+        transparency_log: None,
     };
     let red_rep = match dpp::verify::verify_envelope_bytes(&redaction_bytes, &args.file, &opts) {
         Ok(r) => r,
@@ -1601,4 +1639,304 @@ fn scalar_from_hex(s: &str) -> Option<curve25519_dalek::scalar::Scalar> {
 
 fn shorten(h: &str) -> &str {
     h.get(..16).unwrap_or(h)
+}
+
+// --- transparency++ (SPEC §47.5/47.6): consistency + witnesses ---
+
+fn log_leaves_checked(
+    log: &std::path::Path,
+) -> Result<(Vec<dpp::transparency::Entry>, Vec<[u8; 32]>), ExitCode> {
+    let entries = match dpp::transparency::read_log(log) {
+        Ok(e) => e,
+        Err(e) => {
+            let _ = writeln!(std::io::stderr(), "[FAIL] {e}");
+            return Err(ExitCode::from(e.exit_code() as u8));
+        }
+    };
+    if entries.is_empty() {
+        let _ = writeln!(std::io::stderr(), "[FAIL] log is empty");
+        return Err(ExitCode::from(1));
+    }
+    let mut leaves = Vec::with_capacity(entries.len());
+    for e in &entries {
+        match dpp::transparency::leaf_hash(e) {
+            Ok(l) => leaves.push(l),
+            Err(e) => {
+                let _ = writeln!(std::io::stderr(), "[FAIL] {e}");
+                return Err(ExitCode::from(1));
+            }
+        }
+    }
+    Ok((entries, leaves))
+}
+
+fn run_consistency(args: dpp::cli::TransparencyConsistencyArgs) -> ExitCode {
+    let log = match args.log {
+        Some(p) => p,
+        None => return cli_fail("--log is required"),
+    };
+    let old_root = match args.old_root {
+        Some(h) if dpp::model::is_digest_str(&h) => h,
+        _ => return cli_fail("--old-root must be sha256:<64-lowercase-hex>"),
+    };
+    let old_size = match args.old_size {
+        Some(n) if n >= 1 => n as usize,
+        _ => return cli_fail("--old-size must be an integer >= 1"),
+    };
+    let (entries, leaves) = match log_leaves_checked(&log) {
+        Ok(v) => v,
+        Err(code) => return code,
+    };
+    if old_size > leaves.len() {
+        let _ = writeln!(
+            std::io::stderr(),
+            "[FAIL] old size {old_size} exceeds log size {}",
+            leaves.len()
+        );
+        return ExitCode::from(1);
+    }
+    let new_root = dpp::transparency::tree_root(&leaves).expect("non-empty log");
+    let old_leaves = &leaves[..old_size];
+    let prefix_root = dpp::transparency::tree_root(old_leaves).expect("non-empty prefix");
+    let old_root_bytes = match dpp::transparency::decode_root(&old_root) {
+        Ok(b) => b,
+        Err(_) => return cli_fail("bad --old-root"),
+    };
+    if prefix_root != old_root_bytes {
+        let _ = writeln!(
+            std::io::stderr(),
+            "[FAIL] old root does not match the log prefix; refusing to prove"
+        );
+        return ExitCode::from(1);
+    }
+    if args.proof.is_some() && args.output.is_some() {
+        return cli_fail("exactly one of --proof/--output (or neither for a check)");
+    }
+    if let Some(proof_path) = args.proof {
+        // Verify mode.
+        let raw = match std::fs::read(&proof_path) {
+            Ok(b) => b,
+            Err(e) => return cli_fail(&format!("cannot read proof: {e}")),
+        };
+        let text = match std::str::from_utf8(&raw) {
+            Ok(t) => t,
+            Err(_) => return cli_fail("proof is not valid UTF-8"),
+        };
+        if dpp::canonical::check_no_duplicates(text).is_err() {
+            return cli_fail("proof has duplicate properties");
+        }
+        let value: serde_json::Value = match serde_json::from_str(text) {
+            Ok(v) => v,
+            Err(e) => return cli_fail(&format!("proof is not valid JSON: {e}")),
+        };
+        let proof = match dpp::transparency::parse_consistency_proof(&value) {
+            Ok(p) => p,
+            Err(e) => {
+                let _ = writeln!(std::io::stderr(), "[FAIL] {e}");
+                return ExitCode::from(e.exit_code() as u8);
+            }
+        };
+        if proof.old_root != old_root
+            || proof.old_size != old_size as u64
+            || proof.new_size != entries.len() as u64
+            || proof.new_root != dpp::transparency::prefixed_digest(&new_root)
+        {
+            let _ = writeln!(
+                std::io::stderr(),
+                "[FAIL] proof bindings do not match this log state"
+            );
+            return ExitCode::from(1);
+        }
+        let mut nodes = Vec::with_capacity(proof.nodes.len());
+        for s in &proof.nodes {
+            match dpp::transparency::decode_sibling_hex(s) {
+                Ok(b) => nodes.push(b),
+                Err(_) => {
+                    let _ = writeln!(std::io::stderr(), "[FAIL] bad proof node hex");
+                    return ExitCode::from(1);
+                }
+            }
+        }
+        if !dpp::transparency::verify_consistency(
+            &leaves,
+            &old_root_bytes,
+            old_size,
+            &nodes,
+            &new_root,
+        ) {
+            let _ = writeln!(std::io::stderr(), "[FAIL] consistency proof invalid");
+            return ExitCode::from(1);
+        }
+        let _ = writeln!(
+            std::io::stderr(),
+            "[OK] log is consistent from size {old_size} to {}.",
+            leaves.len()
+        );
+        return ExitCode::from(0);
+    }
+    // Emit mode (or bare check with neither flag).
+    let nodes = match dpp::transparency::consistency_proof(&leaves, old_size) {
+        Ok(n) => n,
+        Err(e) => {
+            let _ = writeln!(std::io::stderr(), "[FAIL] {e}");
+            return ExitCode::from(1);
+        }
+    };
+    if let Some(output) = args.output {
+        let doc = dpp::transparency::render_consistency_proof(&dpp::transparency::ConsistencyProof {
+            old_root: old_root.clone(),
+            old_size: old_size as u64,
+            new_size: entries.len() as u64,
+            new_root: dpp::transparency::prefixed_digest(&new_root),
+            nodes: nodes
+                .iter()
+                .map(|n| {
+                    let mut s = String::with_capacity(64);
+                    for b in n {
+                        s.push_str(&format!("{b:02x}"));
+                    }
+                    s
+                })
+                .collect(),
+        });
+        if std::fs::write(&output, serde_json::to_vec_pretty(&doc).unwrap()).is_err() {
+            return cli_fail("cannot write proof");
+        }
+        let _ = writeln!(std::io::stderr(), "[OK] consistency proof written.");
+        return ExitCode::from(0);
+    }
+    let _ = writeln!(
+        std::io::stderr(),
+        "[OK] log is consistent from size {old_size} to {}.",
+        leaves.len()
+    );
+    ExitCode::from(0)
+}
+
+fn run_witness_cosign(args: dpp::cli::WitnessCosignArgs) -> ExitCode {
+    let log = match args.log {
+        Some(p) => p,
+        None => return cli_fail("--log is required"),
+    };
+    let key_path = match args.key {
+        Some(p) => p,
+        None => return cli_fail("--key is required"),
+    };
+    let output = match args.output {
+        Some(p) => p,
+        None => return cli_fail("--output is required"),
+    };
+    if let Some(s) = &args.statement {
+        if s.is_empty() {
+            return cli_fail("--statement must be non-empty");
+        }
+    }
+    let timestamp = match args.timestamp {
+        Some(t) if t >= 0 => t,
+        Some(_) => return cli_fail("--timestamp must be non-negative"),
+        None => dpp::sign::current_timestamp(),
+    };
+    let key = match dpp::sign::load_signing_key(&key_path) {
+        Ok(k) => k,
+        Err(e) => return cli_fail(&e.to_string()),
+    };
+    let (entries, leaves) = match log_leaves_checked(&log) {
+        Ok(v) => v,
+        Err(code) => return code,
+    };
+    let log_id = match dpp::transparency::log_id(&entries) {
+        Ok(id) => id,
+        Err(e) => return cli_fail(&e.to_string()),
+    };
+    let root = dpp::transparency::tree_root(&leaves).expect("non-empty log");
+    let did = dpp::sign::did_for_signing_key(&key);
+    let mut predicate = serde_json::json!({
+        "log_id": dpp::transparency::prefixed_digest(&log_id),
+        "root": dpp::transparency::prefixed_digest(&root),
+        "tree_size": entries.len() as u64,
+        "witness": {"id": did, "type": "system"},
+        "timestamp": timestamp,
+    });
+    if let Some(s) = &args.statement {
+        predicate["statement"] = serde_json::json!(s);
+    }
+    if dpp::witness::WitnessPredicate::parse(&predicate).is_err() {
+        return cli_fail("cannot build witness predicate");
+    }
+    let subject = match dpp::projection::expected_transparency_subject(
+        &dpp::transparency::prefixed_digest(&root),
+    ) {
+        Ok(s) => s,
+        Err(e) => return cli_fail(&e.to_string()),
+    };
+    let stmt = dpp::sign::build_statement(dpp::witness::PREDICATE_TYPE, subject, predicate);
+    match dpp::sign::sign_statement_bytes(&stmt, &key, &did) {
+        Ok(env) => {
+            if std::fs::write(&output, &env).is_err() {
+                return cli_fail("cannot write output");
+            }
+            let _ = writeln!(
+                std::io::stderr(),
+                "[OK] witnessed root {} at size {}",
+                dpp::transparency::prefixed_digest(&root),
+                entries.len()
+            );
+            ExitCode::from(0)
+        }
+        Err(e) => cli_fail(&e.to_string()),
+    }
+}
+
+/// Whole-graph content hashes for the inclusion rule: root decision,
+/// bound frame, and every transitively referenced parent + parent frame
+/// (content-hash closure over supplied parent files).
+fn transparency_graph_hashes(
+    decision: &dpp::decision::DecisionPredicate,
+    opts: &VerifyOptions,
+) -> Result<Vec<String>, VerifyError> {
+    let mut map: std::collections::HashMap<String, (String, Vec<String>, String)> =
+        std::collections::HashMap::new();
+    for p in &opts.parent_paths {
+        let pred = load_verified_predicate(p)?;
+        let dp = dpp::decision::DecisionPredicate::parse(&pred)?;
+        map.insert(
+            dpp::decision::decision_hash(&pred)?,
+            (dp.frame_hash.clone(), dp.parents().to_vec(), dp.frame_hash.clone()),
+        );
+    }
+    // frame hash -> unit marker (frames carry no further links).
+    let mut hashes = vec![decision_hash_of_predicate(decision)?, decision.frame_hash.clone()];
+    let mut seen = std::collections::HashSet::new();
+    seen.insert(hashes[0].clone());
+    let mut stack = decision.parents().to_vec();
+    while let Some(h) = stack.pop() {
+        if !seen.insert(h.clone()) {
+            continue;
+        }
+        hashes.push(h.clone());
+        if let Some((fh, parents, _)) = map.get(&h) {
+            hashes.push(fh.clone());
+            stack.extend(parents.iter().cloned());
+        }
+    }
+    hashes.sort();
+    hashes.dedup();
+    Ok(hashes)
+}
+
+fn decision_hash_of_predicate(
+    decision: &dpp::decision::DecisionPredicate,
+) -> Result<String, VerifyError> {
+    // Re-canonicalize via JSON roundtrip: predicate struct -> value -> hash.
+    let v = serde_json::to_value(decision)
+        .map_err(|e| VerifyError::ParseError(format!("cannot hash predicate: {e}")))?;
+    dpp::decision::decision_hash(&v)
+}
+
+/// Anchored hash set from a transparency log file.
+fn read_anchored_hashes(
+    log_path: &std::path::Path,
+) -> Result<std::collections::HashSet<String>, VerifyError> {
+    let entries = dpp::transparency::read_log(log_path)?;
+    Ok(entries.into_iter().map(|e| e.hash).collect())
 }

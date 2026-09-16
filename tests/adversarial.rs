@@ -151,6 +151,7 @@ fn dec_opts(k: &Kit, parents: Vec<PathBuf>, art: Option<PathBuf>) -> VerifyOptio
         parent_paths: parents,
         decision_path_for_approval: None,
         artifacts_dir: art,
+        transparency_log: None,
     }
 }
 
@@ -162,6 +163,7 @@ fn appr_opts(k: &Kit, dec: PathBuf) -> VerifyOptions {
         parent_paths: vec![],
         decision_path_for_approval: Some(dec),
         artifacts_dir: Some(k.art.clone()),
+        transparency_log: None,
     }
 }
 

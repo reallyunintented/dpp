@@ -18,6 +18,8 @@ pub struct VerifyOptions {
     pub parent_paths: Vec<PathBuf>,
     pub decision_path_for_approval: Option<PathBuf>,
     pub artifacts_dir: Option<PathBuf>,
+    /// Transparency log for `--kind witness` (recomputed root comparison).
+    pub transparency_log: Option<PathBuf>,
 }
 
 #[derive(Debug, Clone)]
@@ -188,6 +190,24 @@ fn verify_single_node(raw: &[u8], path: &Path, kind: Kind) -> Result<SingleNode,
             crate::projection::check_subject(&parsed.subject, &expected)?;
             (did, atype, rp.decision_hash.clone(), vec!["subject projection valid"])
         }
+        Kind::Witness => {
+            let wp = crate::witness::WitnessPredicate::parse(&parsed.predicate)?;
+            let did = wp.witness.id.clone();
+            let atype = wp.witness.actor_type.as_str().to_string();
+            let pubkey = crate::identity::parse_did_key(&did)?;
+            crate::dsse::verify_envelope(&env, &did, &pubkey)?;
+            let canon = crate::canonical::jcs_canonicalize(&stmt.value)?;
+            if canon.as_slice() != env.payload.as_slice() {
+                return Err(VerifyError::CanonicalityError(
+                    "payload is not RFC 8785 canonical".into(),
+                ));
+            }
+            // Report hash is the witnessed root; subject must equal the
+            // transparency projection for it.
+            let expected = crate::projection::expected_transparency_subject(&wp.root)?;
+            crate::projection::check_subject(&parsed.subject, &expected)?;
+            (did, atype, wp.root.clone(), vec!["subject projection valid"])
+        }
     };
 
     let mut ok_lines = vec![
@@ -249,10 +269,10 @@ fn verify_single_node(raw: &[u8], path: &Path, kind: Kind) -> Result<SingleNode,
             },
             predicate_value: Value::Null,
         }),
-        // Endorsements, counterfactuals, and redactions are never indexed
-        // into the decision graph; their verify_file arms resolve references
-        // directly.
-        Kind::Endorsement | Kind::Counterfactual | Kind::Redaction => IndexedNode::Decision(IndexedDecision {
+        // Endorsements, counterfactuals, redactions, and witnesses are never
+        // indexed into the decision graph; their verify_file arms resolve
+        // references directly.
+        Kind::Endorsement | Kind::Counterfactual | Kind::Redaction | Kind::Witness => IndexedNode::Decision(IndexedDecision {
             path: path.to_path_buf(),
             decision_hash: content_hash.clone(),
             frame_hash: content_hash.clone(),
@@ -445,6 +465,17 @@ fn counterfactual_predicate_of(
     let stmt = crate::canonical::parse_strict_statement(&env.payload)?;
     let parsed = crate::intoto::parse_statement(&stmt.value)?;
     crate::counterfactual::CounterfactualPredicate::parse(&parsed.predicate)
+}
+
+/// Re-read a witness target's predicate (already structurally verified).
+fn witness_predicate_of(
+    target: &Path,
+) -> Result<crate::witness::WitnessPredicate, VerifyError> {
+    let raw = read_limited(target)?;
+    let env = crate::dsse::parse_envelope(&raw)?;
+    let stmt = crate::canonical::parse_strict_statement(&env.payload)?;
+    let parsed = crate::intoto::parse_statement(&stmt.value)?;
+    crate::witness::WitnessPredicate::parse(&parsed.predicate)
 }
 
 /// Entry point: verify the attestation at `target` under `opts`.
@@ -823,6 +854,46 @@ pub fn verify_envelope_bytes(
                         Ok((None, Some(dec_node.decision_hash.clone()), None, false))
                     }
                 }
+                Kind::Witness => {
+                    // Witness: recompute log-id, root, and size from the
+                    // supplied log and compare all three. No graph involved.
+                    let log_path = opts.transparency_log.as_ref().ok_or_else(|| {
+                        VerifyError::ParseError("--log required for witness".into())
+                    })?;
+                    let entries = crate::transparency::read_log(log_path)?;
+                    if entries.is_empty() {
+                        return Err(VerifyError::ParseError("log is empty".into()));
+                    }
+                    // Re-parse this attestation's predicate (already
+                    // structurally verified above).
+                    let wp = witness_predicate_of(display)?;
+                    let log_id = crate::transparency::log_id(&entries)?;
+                    if crate::transparency::decode_root(&wp.log_id).ok().as_ref() != Some(&log_id) {
+                        return Err(VerifyError::HashBindingError(format!(
+                            "witness log-id does not match log {}",
+                            log_path.display()
+                        )));
+                    }
+                    let mut leaves = Vec::with_capacity(entries.len());
+                    for e in &entries {
+                        leaves.push(crate::transparency::leaf_hash(e)?);
+                    }
+                    let root = crate::transparency::tree_root(&leaves).expect("non-empty log");
+                    if crate::transparency::decode_root(&wp.root).ok().as_ref() != Some(&root) {
+                        return Err(VerifyError::HashBindingError(
+                            "witness root does not match recomputed log root".into(),
+                        ));
+                    }
+                    if entries.len() as u64 != wp.tree_size {
+                        return Err(VerifyError::HashBindingError(format!(
+                            "witness size {} does not match log size {}",
+                            wp.tree_size,
+                            entries.len()
+                        )));
+                    }
+                    ok_lines.push("witness binding valid".into());
+                    Ok((None, None, None, false))
+                }
             }
         })();
 
@@ -892,6 +963,7 @@ pub fn render_text_report(rep: &Report, ok_lines: &[&str]) -> String {
             Kind::Endorsement => "Endorsement",
             Kind::Counterfactual => "Counterfactual",
             Kind::Redaction => "Redaction",
+            Kind::Witness => "Witness",
         };
         s.push_str(&format!(
             "\n[PASS] DPP {noun} Attestation is authentic and internally consistent.\n"
@@ -1007,6 +1079,17 @@ pub fn ok_lines_for(kind: Kind) -> Vec<&'static str> {
             "Statement is RFC 8785 canonical",
             "subject projection valid",
             "redaction binding valid",
+        ],
+        Kind::Witness => vec![
+            "DSSE envelope valid",
+            "payload type valid",
+            "in-toto Statement valid",
+            "DPP predicate type valid",
+            "DSSE signature valid",
+            "actor identity matches signing key",
+            "Statement is RFC 8785 canonical",
+            "subject projection valid",
+            "witness binding valid",
         ],
     }
 }

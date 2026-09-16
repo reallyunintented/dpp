@@ -199,6 +199,7 @@ fn d4_opts(c: &Chain) -> VerifyOptions {
         parent_paths: vec![c.d1.clone(), c.d2.clone(), c.d3.clone()],
         decision_path_for_approval: None,
         artifacts_dir: Some(c.art.clone()),
+        transparency_log: None,
     }
 }
 
@@ -215,6 +216,7 @@ fn orchestrated_graph_verifies_with_evaluations() {
             parent_paths: vec![],
             decision_path_for_approval: None,
             artifacts_dir: Some(c.art.clone()),
+            transparency_log: None,
         },
     )
     .unwrap();
@@ -236,6 +238,7 @@ fn orchestrated_graph_verifies_with_evaluations() {
             parent_paths: vec![c.d1.clone(), c.d2.clone(), c.d3.clone()],
             decision_path_for_approval: Some(c.d4.clone()),
             artifacts_dir: Some(c.art.clone()),
+            transparency_log: None,
         },
     )
     .unwrap();
@@ -285,6 +288,7 @@ fn golden_d4_verifies_against_golden_artifacts() {
             parent_paths: vec![g("d1.dpp.json"), g("d2.dpp.json"), g("d3.dpp.json")],
             decision_path_for_approval: None,
             artifacts_dir: Some(dir.path().to_path_buf()),
+            transparency_log: None,
         },
     )
     .unwrap();
