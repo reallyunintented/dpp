@@ -288,7 +288,44 @@ approval, with programmatic `evaluations` on the test agent) lives in
 
 ---
 
-## 8. Frame-origin — read this
+## 8. Policy gates: `dpp policy`
+
+Verification answers "is this attestation authentic?" — organizational
+acceptance ("zero unresolved?", "evidence on every rejection?", "human
+sign-off?") belongs to a separate command layered above it:
+
+```bash
+cat > policy.json <<'JSON'
+{"policy_version": "dpp-policy/1.0",
+ "max_unresolved": 0,
+ "require_evidence_for_rejections": true,
+ "require_human_approval": true}
+JSON
+
+dpp policy \
+  --decision decision.dpp.json \
+  --frame frame.dpp.json \
+  --artifacts art \
+  --policy policy.json \
+  --approval approval.dpp.json
+```
+
+How it works: the decision graph is fully verified first (failures propagate
+unchanged: exit 1 crypto failure, exit 2 usage). Only then are the three
+rules evaluated — any violation is **exit 3** with `[POLICY-FAIL]` lines
+(`--format json` emits a versioned `dpp-policy-report/1.0` summary). Each
+rule is optional; an absent rule is unchecked:
+
+- `max_unresolved` — unresolved count must not exceed it.
+- `require_evidence_for_rejections` — every rejection must carry evidence.
+- `require_human_approval` — `--approval` must be supplied and must itself
+  verify with `result: approved` by a `human` actor (binary rule: missing,
+  invalid, non-approved, or non-human approval all violate).
+
+The policy command never relaxes verification: cryptographically invalid
+input never reaches rule evaluation.
+
+## 9. Frame-origin — read this
 
 A signed Frame can omit candidates, and no verifier can detect that:
 
@@ -306,7 +343,7 @@ step.
 
 ---
 
-## 9. Key management
+## 10. Key management
 
 | Form | Notes |
 |---|---|
@@ -324,7 +361,7 @@ policy layer above the verifier.
 
 ---
 
-## 10. Machine-readable output
+## 11. Machine-readable output
 
 ```bash
 dpp verify decision.dpp.json --kind decision --frame frame.dpp.json \
@@ -339,7 +376,7 @@ Warnings never flip `valid`. Fields that don't apply (`counts` for frames,
 
 ---
 
-## 11. Troubleshooting
+## 12. Troubleshooting
 
 | Symptom | Likely cause |
 |---|---|
@@ -361,7 +398,7 @@ source files; verification is byte-strict by design.
 
 ---
 
-## 12. Reproducibility
+## 13. Reproducibility
 
 - `--timestamp <unix-seconds>` on `frame`/`approve` overrides wall-clock time
   for fixtures. (`sign` accepts it but never serializes it.)
@@ -371,7 +408,7 @@ source files; verification is byte-strict by design.
   `examples/orchestrated-agent/run.sh`, which diffs fresh output against
   golden files byte-for-byte).
 
-## 13. Command quick reference
+## 14. Command quick reference
 
 ```bash
 dpp keygen  --output <key> [--seed-hex <64hex>] [--type ed25519] [--encrypt]
@@ -385,4 +422,7 @@ dpp approve --decision <f> [--frame <f> ...] [--parent <f> ...]
 dpp verify  <file> --kind frame|decision|approval [--frame <f> ...]
             [--frame-context <f> ...] [--parent <f> ...]
             [--decision <f>] [--artifacts <dir>] [--format text|json]
+dpp policy  --decision <f> [--frame <f> ...] [--parent <f> ...]
+            [--artifacts <dir>] --policy <f> [--approval <f>]
+            [--format text|json]
 ```

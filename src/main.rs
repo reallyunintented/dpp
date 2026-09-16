@@ -17,6 +17,7 @@ fn main() -> ExitCode {
         Command::Frame(args) => run_frame(args),
         Command::Approve(args) => run_approve(args),
         Command::Keygen(args) => run_keygen(args),
+        Command::Policy(args) => run_policy(args),
     }
 }
 
@@ -303,5 +304,169 @@ fn run_verify(args: dpp::cli::VerifyArgs) -> ExitCode {
             };
             ExitCode::from(e.exit_code() as u8)
         }
+    }
+}
+
+// --- policy (SPEC §46: layered above verification, exit 3 on violation) ---
+
+fn load_verified_predicate(
+    path: &std::path::Path,
+) -> Result<serde_json::Value, VerifyError> {
+    let raw = std::fs::read(path)
+        .map_err(|e| VerifyError::ParseError(format!("cannot read {}: {e}", path.display())))?;
+    let env = dpp::dsse::parse_envelope(&raw)?;
+    let stmt = dpp::canonical::parse_strict_statement(&env.payload)?;
+    let parsed = dpp::intoto::parse_statement(&stmt.value)?;
+    Ok(parsed.predicate)
+}
+
+fn run_policy(args: dpp::cli::PolicyArgs) -> ExitCode {
+    if args.format != "text" && args.format != "json" {
+        return cli_fail("--format must be text|json");
+    }
+    let decision_path = match args.decision {
+        Some(p) => p,
+        None => return cli_fail("--decision is required"),
+    };
+    let policy_path = match args.policy {
+        Some(p) => p,
+        None => return cli_fail("--policy is required"),
+    };
+    // 1. Full cryptographic verification first; propagate 1/2 unchanged.
+    let opts = VerifyOptions {
+        kind: Kind::Decision,
+        frame_paths: args.frame,
+        frame_context_paths: vec![],
+        parent_paths: args.parent,
+        decision_path_for_approval: None,
+        artifacts_dir: args.artifacts,
+    };
+    let rep = match dpp::verify::verify_file(&decision_path, &opts) {
+        Ok(r) => r,
+        Err(e) => {
+            let _ = writeln!(std::io::stderr(), "[FAIL] {e}");
+            return ExitCode::from(e.exit_code() as u8);
+        }
+    };
+    let text = render_text_report(&rep, &ok_lines_for(rep.kind));
+    let _ = write!(std::io::stderr(), "{text}");
+    if !rep.valid {
+        return ExitCode::from(1);
+    }
+    // 2. Load the policy document (usage errors -> exit 2).
+    let policy = match dpp::policy::load_policy_file(&policy_path) {
+        Ok(p) => p,
+        Err(e) => {
+            let _ = writeln!(std::io::stderr(), "[FAIL] {e}");
+            return ExitCode::from(e.exit_code() as u8);
+        }
+    };
+    // 3. Re-read the (already verified) decision predicate for rule inputs.
+    let predicate = match load_verified_predicate(&decision_path) {
+        Ok(p) => p,
+        Err(e) => {
+            let _ = writeln!(std::io::stderr(), "[FAIL] {e}");
+            return ExitCode::from(e.exit_code() as u8);
+        }
+    };
+    let decision = match dpp::decision::DecisionPredicate::parse(&predicate) {
+        Ok(d) => d,
+        Err(e) => {
+            let _ = writeln!(std::io::stderr(), "[FAIL] {e}");
+            return ExitCode::from(1);
+        }
+    };
+    let counts = match &rep.counts {
+        Some(c) => c.clone(),
+        None => {
+            let _ = writeln!(std::io::stderr(), "[FAIL] no candidate counts available");
+            return ExitCode::from(1);
+        }
+    };
+    // 4. Approval, only when the policy demands it; it must fully verify.
+    let mut approval_pred: Option<dpp::approval::ApprovalPredicate> = None;
+    if policy.require_human_approval {
+        let appr_path = match &args.approval {
+            Some(p) => p.clone(),
+            None => {
+                return emit_policy_verdict(&rep, &[], &args.format, true);
+            }
+        };
+        let appr_opts = VerifyOptions {
+            kind: Kind::Approval,
+            frame_paths: opts.frame_paths.clone(),
+            frame_context_paths: vec![],
+            parent_paths: opts.parent_paths.clone(),
+            decision_path_for_approval: Some(decision_path.clone()),
+            artifacts_dir: opts.artifacts_dir.clone(),
+        };
+        match dpp::verify::verify_file(&appr_path, &appr_opts) {
+            Ok(r) if r.valid => {}
+            Ok(r) => {
+                let _ = writeln!(
+                    std::io::stderr(),
+                    "[FAIL] approval does not verify: {}",
+                    r.errors.join("; ")
+                );
+                return ExitCode::from(1);
+            }
+            Err(e) => {
+                let _ = writeln!(std::io::stderr(), "[FAIL] {e}");
+                return ExitCode::from(e.exit_code() as u8);
+            }
+        }
+        match load_verified_predicate(&appr_path)
+            .ok()
+            .and_then(|v| dpp::approval::ApprovalPredicate::parse(&v).ok())
+        {
+            Some(ap) => approval_pred = Some(ap),
+            None => {
+                let _ = writeln!(std::io::stderr(), "[FAIL] cannot parse approval predicate");
+                return ExitCode::from(1);
+            }
+        }
+    }
+    // 5. Evaluate rules -> exit 0 or 3.
+    let violations = dpp::policy::evaluate(&policy, &decision, &counts, approval_pred.as_ref());
+    emit_policy_verdict(&rep, &violations, &args.format, false)
+}
+
+/// Render the policy verdict. `missing_approval` short-circuits rule
+/// evaluation with the human-approval violation when `--approval` is absent.
+fn emit_policy_verdict(
+    rep: &dpp::verify::Report,
+    violations: &[dpp::policy::Violation],
+    format: &str,
+    missing_approval: bool,
+) -> ExitCode {
+    let mut violations: Vec<dpp::policy::Violation> = violations.to_vec();
+    if missing_approval {
+        violations.push(dpp::policy::Violation {
+            code: "human-approval-required".to_string(),
+            message: "no approval attestation supplied".to_string(),
+        });
+    }
+    let passed = violations.is_empty();
+    let decision_hash = rep.decision_hash.clone().unwrap_or_default();
+    if format == "json" {
+        let v = serde_json::json!({
+            "report_version": "dpp-policy-report/1.0",
+            "valid": rep.valid,
+            "policy_passed": passed,
+            "decision_hash": decision_hash,
+            "violations": violations.iter().map(|x| serde_json::json!({"code": x.code, "message": x.message})).collect::<Vec<_>>(),
+            "warnings": rep.warnings.iter().map(|w| serde_json::json!({"code": w.code, "message": w.message, "context": w.context})).collect::<Vec<_>>(),
+            "errors": rep.errors.iter().map(|e| serde_json::json!({"code": "verification-failure", "message": e, "context": ""})).collect::<Vec<_>>(),
+        });
+        println!("{}", serde_json::to_string_pretty(&v).unwrap());
+    }
+    if passed {
+        let _ = writeln!(std::io::stderr(), "[POLICY-OK] decision satisfies policy.");
+        ExitCode::from(0)
+    } else {
+        for x in &violations {
+            let _ = writeln!(std::io::stderr(), "[POLICY-FAIL] {}: {}", x.code, x.message);
+        }
+        ExitCode::from(3)
     }
 }

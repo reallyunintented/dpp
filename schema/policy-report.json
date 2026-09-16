@@ -1,0 +1,53 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/reallyunintended/dpp/schema/policy-report.json",
+  "$title": "DPP Policy Report",
+  "$comment": "Follows the verification-report conventions: diagnostics on stderr, this summary on stdout, dpp-policy-report/1.0 versioned.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["report_version", "valid", "policy_passed", "decision_hash", "violations", "warnings", "errors"],
+  "properties": {
+    "report_version": {"const": "dpp-policy-report/1.0"},
+    "valid": {"type": "boolean"},
+    "policy_passed": {"type": "boolean"},
+    "decision_hash": {"type": "string", "pattern": "^sha256:[0-9a-f]{64}$"},
+    "violations": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["code", "message"],
+        "properties": {
+          "code": {"type": "string"},
+          "message": {"type": "string"}
+        }
+      }
+    },
+    "warnings": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["code", "message", "context"],
+        "properties": {
+          "code": {"type": "string"},
+          "message": {"type": "string"},
+          "context": {"type": "string"}
+        }
+      }
+    },
+    "errors": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["code", "message", "context"],
+        "properties": {
+          "code": {"type": "string"},
+          "message": {"type": "string"},
+          "context": {"type": "string"}
+        }
+      }
+    }
+  }
+}

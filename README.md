@@ -39,6 +39,11 @@ New users should start with `GUIDE.md`, a hands-on how-to covering keys,
 frames, decisions, approvals, multi-agent parent graphs, and troubleshooting
 (every command there is validated against the binary).
 
+Organizational acceptance gates (max unresolved, mandatory evidence, human
+sign-off) are enforced by `dpp policy`, a separate command layered above
+verification — see SPEC §46 and `GUIDE.md` §8. Verification itself stays
+purely cryptographic.
+
 Tested toolchain:
 
 - `rustc 1.98.1`

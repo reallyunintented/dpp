@@ -1,0 +1,14 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/reallyunintended/dpp/schema/policy.json",
+  "title": "DPP Policy Document",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["policy_version"],
+  "properties": {
+    "policy_version": {"const": "dpp-policy/1.0"},
+    "max_unresolved": {"type": "integer", "minimum": 0},
+    "require_evidence_for_rejections": {"type": "boolean"},
+    "require_human_approval": {"type": "boolean"}
+  }
+}

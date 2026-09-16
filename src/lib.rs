@@ -10,6 +10,7 @@ pub mod graph;
 pub mod identity;
 pub mod intoto;
 pub mod model;
+pub mod policy;
 pub mod projection;
 pub mod sign;
 pub mod verify;

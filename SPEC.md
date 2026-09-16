@@ -1899,6 +1899,7 @@ The reference implementation applies the following resolved choices to the froze
 29. The artifact and parent-Frame rules above preserve confidential signing workflows while keeping supplied artifact directories closed and recursively verified.
 30. DFS visiting state spans both Frame and Decision node types, and multiple independently valid envelopes with the same semantic content hash are treated as equivalent with a warning.
 31. `--kind` / authenticated `predicateType` mismatch (§35 case 48) was ambiguous between §30 (verification failure) and the §35 CLI table (usage error, exit 2). Resolved per §45 in favor of the explicit table: the library reports a structured kind-mismatch failure and the CLI maps it to exit code 2, since the caller selected the wrong validation profile for the file. Predicate semantics are unchanged.
+32. The `dpp policy` command (§46) is layered strictly above verification: it reuses the verifier's verdict unchanged, adds exit code 3 for rule violations, and defines exactly three rules (`max_unresolved`, `require_evidence_for_rejections`, `require_human_approval`, the last binary with no recency check). Trust policies remain future work.
 
 ---
 
@@ -1979,3 +1980,71 @@ I do not know whether causality was established.
 That boundary is part of DPP.
 
 **Build the verifier. Break the receipts. Then make the protocol stronger.**
+---
+
+# 46. Policy Layer Command
+
+The cryptographic verifier (`dpp verify`) answers only whether attestations
+are authentic, canonical, and internally consistent. Application-specific
+quality gates belong to a separate policy command layered above it:
+
+```bash
+dpp policy \
+  --decision decision.dpp.json \
+  --frame frame.dpp.json \
+  --artifacts ./artifacts \
+  --policy policy.json \
+  [--approval approval.dpp.json]
+```
+
+## 46.1 Evaluation order
+
+1. Fully verify the referenced Decision graph exactly as `dpp verify` would.
+   Cryptographic failure propagates unchanged (exit code 1); malformed input
+   or usage errors propagate unchanged (exit code 2).
+2. Only if verification passes, evaluate the policy rules. Any rule
+   violation is exit code 3 (`policy violation`). Exit code 3 exists only on
+   this command; the verifier's 0/1/2 contract is untouched.
+
+## 46.2 Policy file
+
+A JSON document identified by `"policy_version": "dpp-policy/1.0"`,
+parsed strictly (duplicate properties, non-I-JSON values, and unknown
+fields are rejected). Exactly the three rules below are defined; each is
+optional and an absent rule is unchecked:
+
+```json
+{
+  "policy_version": "dpp-policy/1.0",
+  "max_unresolved": 0,
+  "require_evidence_for_rejections": true,
+  "require_human_approval": true
+}
+```
+
+- `max_unresolved` (non-negative integer): the Decision's unresolved count
+  MUST NOT exceed it.
+- `require_evidence_for_rejections` (boolean): when true, every rejection
+  MUST carry non-empty `supporting_evidence`.
+- `require_human_approval` (boolean): when true, an `--approval` attestation
+  MUST be supplied and MUST itself fully verify with `result: approved` and
+  approval-actor `type: human`. A missing, invalid, non-approved, or
+  non-human approval is a policy violation, not a usage error. No
+  timestamp-recency check is performed: asserted timestamps are not time
+  proof, so the rule is binary.
+
+## 46.3 Policy report
+
+Text diagnostics go to stderr (`[POLICY-OK]` / `[POLICY-FAIL]` lines);
+`--format json` emits a versioned `dpp-policy-report/1.0` summary to stdout,
+following the same envelope conventions as the verification report.
+Warnings from verification pass through unchanged and never flip the
+policy verdict by themselves.
+
+## 46.4 Boundary
+
+The policy command MUST NOT re-interpret, relax, or bypass any verification
+rule. It consumes the verifier's verdict and the verified predicate; a
+cryptographically invalid input never reaches rule evaluation. Trust
+policies (authorized authorities, quorums, roles) remain future work
+outside this command.

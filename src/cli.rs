@@ -18,6 +18,8 @@ pub enum Command {
     Approve(ApproveArgs),
     /// Generate an Ed25519 signing key (PKCS#8 PEM).
     Keygen(KeygenArgs),
+    /// Evaluate an organizational policy over a verified Decision.
+    Policy(PolicyArgs),
     // NOTE: `dpp sign` uses an order-sensitive reject-scope grammar and is
     // parsed manually (see sign::parse_sign_args); main() intercepts it
     // before clap.
@@ -123,4 +125,29 @@ pub struct KeygenArgs {
     /// Encrypt the PEM with a passphrase (prompted, no echo).
     #[arg(long, default_value_t = false)]
     pub encrypt: bool,
+}
+
+#[derive(Debug, Parser)]
+pub struct PolicyArgs {
+    /// Decision attestation to evaluate policy over.
+    #[arg(long)]
+    pub decision: Option<PathBuf>,
+    /// Frames needed to verify the decision graph; repeatable.
+    #[arg(long)]
+    pub frame: Vec<PathBuf>,
+    /// Parent decisions needed to verify the graph; repeatable.
+    #[arg(long)]
+    pub parent: Vec<PathBuf>,
+    /// Artifact directory (closed set when supplied).
+    #[arg(long)]
+    pub artifacts: Option<PathBuf>,
+    /// Policy document (dpp-policy/1.0 JSON).
+    #[arg(long)]
+    pub policy: Option<PathBuf>,
+    /// Approval attestation (required iff the policy demands human approval).
+    #[arg(long)]
+    pub approval: Option<PathBuf>,
+    /// Output format: text | json.
+    #[arg(long, default_value = "text")]
+    pub format: String,
 }
