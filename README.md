@@ -45,7 +45,8 @@ verification — see SPEC §46 and `GUIDE.md` §8. Verification itself stays
 purely cryptographic. Trust rules (authorized DIDs, inline roles, approval
 quorum over repeatable `--approval`) are `dpp-policy/1.1`, also §8. Threshold
 agreement over frame endorsements (DID-distinct quorum, self-endorsement
-exclusion) is `dpp-policy/1.2`, same section. Optional
+exclusion) is `dpp-policy/1.2`, same section. Witness quorum over identical
+log states is `dpp-policy/1.5`. Optional
 timestamping of content hashes in a local Merkle transparency log
 (`dpp transparency`) is §9. Counterfactual alternate-execution claims
 (programmatic-only, never causal proofs) are SPEC §49 and GUIDE §11.

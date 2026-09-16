@@ -176,6 +176,9 @@ pub struct PolicyArgs {
     /// Revocation lists; repeatable. Only listed authorities count.
     #[arg(long)]
     pub revocation: Vec<PathBuf>,
+    /// Witness attestations for witness quorum; repeatable.
+    #[arg(long)]
+    pub witness: Vec<PathBuf>,
     /// Output format: text | json.
     #[arg(long, default_value = "text")]
     pub format: String,

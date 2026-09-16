@@ -12,6 +12,7 @@ pub const POLICY_VERSION_11: &str = "dpp-policy/1.1";
 pub const POLICY_VERSION_12: &str = "dpp-policy/1.2";
 pub const POLICY_VERSION_13: &str = "dpp-policy/1.3";
 pub const POLICY_VERSION_14: &str = "dpp-policy/1.4";
+pub const POLICY_VERSION_15: &str = "dpp-policy/1.5";
 pub const MAX_POLICY_BYTES: usize = 1024 * 1024;
 
 #[derive(Debug, Clone, Default)]
@@ -24,6 +25,12 @@ pub struct QuorumRule {
 pub struct EndorsementQuorumRule {
     pub count: u64,
     pub authorized_endorsers: Option<Vec<String>>,
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct WitnessQuorumRule {
+    pub count: u64,
+    pub authorized_witnesses: Option<Vec<String>>,
 }
 
 #[derive(Debug, Clone, Default)]
@@ -45,6 +52,8 @@ pub struct Policy {
     pub is_v14: bool,
     pub revocation_authorities: Vec<String>,
     pub max_anchor_depth: Option<u64>,
+    pub is_v15: bool,
+    pub witness_quorum: Option<WitnessQuorumRule>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -62,10 +71,11 @@ impl Violation {
     }
 }
 
-/// Strict policy-document parse: `policy_version` 1.0–1.4, correct types,
+/// Strict policy-document parse: `policy_version` 1.0–1.5, correct types,
 /// no nulls, no unknown fields. Trust fields (§46.5) require ≥1.1, quorum
 /// fields (§46.6) require 1.2, transparency inclusion (§46.7) requires 1.3,
-/// revocation and depth (§46.8) require 1.4.
+/// revocation and depth (§46.8) require 1.4, witness quorum (§46.9)
+/// requires 1.5.
 pub fn parse_policy(value: &Value) -> Result<Policy, VerifyError> {
     let obj = value
         .as_object()
@@ -87,6 +97,7 @@ pub fn parse_policy(value: &Value) -> Result<Policy, VerifyError> {
                 | "require_transparency_inclusion"
                 | "revocation_authorities"
                 | "max_anchor_depth"
+                | "witness_quorum"
         ) {
             return Err(VerifyError::ParseError(format!(
                 "unknown policy field: {k}"
@@ -102,6 +113,7 @@ pub fn parse_policy(value: &Value) -> Result<Policy, VerifyError> {
         && version != POLICY_VERSION_12
         && version != POLICY_VERSION_13
         && version != POLICY_VERSION_14
+        && version != POLICY_VERSION_15
     {
         return Err(VerifyError::UnsupportedError(format!(
             "unsupported policy version: {version}"
@@ -110,12 +122,17 @@ pub fn parse_policy(value: &Value) -> Result<Policy, VerifyError> {
     let is_v11 = version == POLICY_VERSION_11
         || version == POLICY_VERSION_12
         || version == POLICY_VERSION_13
-        || version == POLICY_VERSION_14;
+        || version == POLICY_VERSION_14
+        || version == POLICY_VERSION_15;
     let is_v12 = version == POLICY_VERSION_12
         || version == POLICY_VERSION_13
-        || version == POLICY_VERSION_14;
-    let is_v13 = version == POLICY_VERSION_13 || version == POLICY_VERSION_14;
-    let is_v14 = version == POLICY_VERSION_14;
+        || version == POLICY_VERSION_14
+        || version == POLICY_VERSION_15;
+    let is_v13 = version == POLICY_VERSION_13
+        || version == POLICY_VERSION_14
+        || version == POLICY_VERSION_15;
+    let is_v14 = version == POLICY_VERSION_14 || version == POLICY_VERSION_15;
+    let is_v15 = version == POLICY_VERSION_15;
     let has_trust = [
         "authorized_frame_authorities",
         "authorized_decision_actors",
@@ -145,7 +162,12 @@ pub fn parse_policy(value: &Value) -> Result<Policy, VerifyError> {
         && !is_v14
     {
         return Err(VerifyError::ParseError(
-            "revocation and depth rules require policy_version dpp-policy/1.4".into(),
+            "revocation and depth rules require policy_version dpp-policy/1.4 or later".into(),
+        ));
+    }
+    if obj.contains_key("witness_quorum") && !is_v15 {
+        return Err(VerifyError::ParseError(
+            "witness quorum requires policy_version dpp-policy/1.5".into(),
         ));
     }
     let mut policy = Policy::default();
@@ -169,7 +191,7 @@ pub fn parse_policy(value: &Value) -> Result<Policy, VerifyError> {
     policy.is_v12 = is_v12;
     policy.is_v13 = is_v13;
     policy.is_v14 = is_v14;
-    policy.is_v14 = is_v14;
+    policy.is_v15 = is_v15;
     if let Some(v) = obj.get("require_transparency_inclusion") {
         policy.require_transparency_inclusion = v.as_bool().ok_or_else(|| {
             VerifyError::ParseError("require_transparency_inclusion must be a boolean".into())
@@ -218,6 +240,50 @@ pub fn parse_policy(value: &Value) -> Result<Policy, VerifyError> {
             rule.authorized_endorsers = Some(dids);
         }
         policy.endorsement_quorum = Some(rule);
+    }
+    if let Some(v) = obj.get("witness_quorum") {
+        let qo = v
+            .as_object()
+            .ok_or_else(|| VerifyError::ParseError("witness_quorum must be an object".into()))?;
+        for k in qo.keys() {
+            if k != "count" && k != "authorized_witnesses" {
+                return Err(VerifyError::ParseError(format!(
+                    "unknown witness_quorum field: {k}"
+                )));
+            }
+        }
+        let count = qo
+            .get("count")
+            .and_then(Value::as_u64)
+            .filter(|c| *c >= 1)
+            .ok_or_else(|| {
+                VerifyError::ParseError("witness_quorum.count must be an integer >= 1".into())
+            })?;
+        let mut rule = WitnessQuorumRule {
+            count,
+            authorized_witnesses: None,
+        };
+        if let Some(list) = qo.get("authorized_witnesses") {
+            let arr = list.as_array().ok_or_else(|| {
+                VerifyError::ParseError("authorized_witnesses must be an array".into())
+            })?;
+            if arr.is_empty() {
+                return Err(VerifyError::ParseError(
+                    "authorized_witnesses must be non-empty".into(),
+                ));
+            }
+            let mut dids = Vec::with_capacity(arr.len());
+            for d in arr {
+                let s = d.as_str().ok_or_else(|| {
+                    VerifyError::ParseError("authorized_witnesses entries must be strings".into())
+                })?;
+                crate::identity::check_did_key_wellformed(s)
+                    .map_err(|_| VerifyError::ParseError(format!("not a did:key: {s}")))?;
+                dids.push(s.to_string());
+            }
+            rule.authorized_witnesses = Some(dids);
+        }
+        policy.witness_quorum = Some(rule);
     }
     for (key, field) in [
         (
@@ -860,5 +926,128 @@ mod revocation_tests {
         assert!(evaluate_anchor_depth(Some(90), 100, 10).is_empty());
         assert!(!evaluate_anchor_depth(Some(89), 100, 10).is_empty());
         assert!(!evaluate_anchor_depth(None, 100, 10).is_empty());
+    }
+}
+
+/// A verified witness sighting: approver DID plus the attested state.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub struct WitnessSighting {
+    pub did: String,
+    pub log_id: String,
+    pub root: String,
+    pub size: u64,
+}
+
+/// Evaluate §46.9 witness quorum over verified sightings: group by
+/// identical state, count distinct DIDs per state (allow-list enforced),
+/// pass iff some single state reaches quorum.
+pub fn evaluate_witness_quorum(policy: &Policy, sightings: &[WitnessSighting]) -> Vec<Violation> {
+    let Some(quorum) = &policy.witness_quorum else {
+        return vec![];
+    };
+    let mut out = Vec::new();
+    // state -> distinct DIDs
+    let mut states: std::collections::HashMap<
+        (String, String, u64),
+        std::collections::HashSet<&str>,
+    > = std::collections::HashMap::new();
+    for s in sightings {
+        if let Some(allowed) = &quorum.authorized_witnesses {
+            if !allowed.iter().any(|d| d == &s.did) {
+                out.push(Violation::new(
+                    "unauthorized-witness",
+                    format!("witness {} is not authorized", s.did),
+                ));
+                continue;
+            }
+        }
+        states
+            .entry((s.log_id.clone(), s.root.clone(), s.size))
+            .or_default()
+            .insert(s.did.as_str());
+    }
+    let best = states
+        .values()
+        .map(|dids| dids.len() as u64)
+        .max()
+        .unwrap_or(0);
+    if best < quorum.count {
+        out.push(Violation::new(
+            "witness-quorum-unmet",
+            format!(
+                "best witnessed state has {best} of {} required",
+                quorum.count
+            ),
+        ));
+    }
+    out
+}
+
+#[cfg(test)]
+mod witness_quorum_tests {
+    use super::*;
+
+    fn sighting(did: &str, root: &str, size: u64) -> WitnessSighting {
+        WitnessSighting {
+            did: did.to_string(),
+            log_id: "sha256:00".to_string() + &"00".repeat(29),
+            root: root.to_string(),
+            size,
+        }
+    }
+
+    const A: &str = "did:key:z6MkhaXgBZDvotDkT6LaY9WcxwqvYhommEddoP8rmLzyH8o8";
+    const B: &str = "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH";
+    const R1: &str = "sha256:aa";
+    const R2: &str = "sha256:bb";
+
+    fn quorum_policy() -> Policy {
+        parse_policy(&serde_json::json!({
+            "policy_version": POLICY_VERSION_15,
+            "witness_quorum": {"count": 2},
+        }))
+        .unwrap()
+    }
+
+    #[test]
+    fn version_gate() {
+        assert!(parse_policy(&serde_json::json!({
+            "policy_version": POLICY_VERSION_14,
+            "witness_quorum": {"count": 1},
+        }))
+        .is_err());
+        assert!(parse_policy(&serde_json::json!({
+            "policy_version": POLICY_VERSION_15,
+            "witness_quorum": {"count": 0},
+        }))
+        .is_err());
+    }
+
+    #[test]
+    fn same_state_counts_distinct_dids() {
+        let p = quorum_policy();
+        assert!(evaluate_witness_quorum(&p, &[sighting(A, R1, 3), sighting(B, R1, 3)]).is_empty());
+        // Same DID twice counts once.
+        let v = evaluate_witness_quorum(&p, &[sighting(A, R1, 3), sighting(A, R1, 3)]);
+        assert!(v.iter().any(|x| x.code == "witness-quorum-unmet"));
+    }
+
+    #[test]
+    fn mixed_states_fail() {
+        let p = quorum_policy();
+        let v = evaluate_witness_quorum(&p, &[sighting(A, R1, 3), sighting(B, R2, 4)]);
+        assert!(v.iter().any(|x| x.code == "witness-quorum-unmet"));
+    }
+
+    #[test]
+    fn allow_list_enforced() {
+        let p = parse_policy(&serde_json::json!({
+            "policy_version": POLICY_VERSION_15,
+            "witness_quorum": {"count": 1, "authorized_witnesses": [A]},
+        }))
+        .unwrap();
+        let v = evaluate_witness_quorum(&p, &[sighting(B, R1, 3)]);
+        assert!(v.iter().any(|x| x.code == "unauthorized-witness"));
+        assert!(evaluate_witness_quorum(&p, &[sighting(A, R1, 3)]).is_empty());
     }
 }

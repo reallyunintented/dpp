@@ -1907,6 +1907,7 @@ The reference implementation applies the following resolved choices to the froze
 37. Selective disclosure (§50): salted redaction transport (`redaction/v1` attestation, closed concealable-field list, salts as secret key material) plus Ristretto Schnorr/DLEQ equality proofs over a `dpp-disclosure/1.0` package, verified under `--kind disclosure`. No withheld-subgraph validity proofs, no range proofs; salt reuse or leakage destroys hiding.
 38. Endorsement quorum (§46.6, `dpp-policy/1.2`): threshold agreement over fully-verified frame endorsements with DID-distinct counting, self-endorsement exclusion, and optional endorser allow-list. Threshold *signing* (`frame/v2`) is deliberately deferred with rationale recorded in-spec.
 39. Revocation story (§46.8, `dpp-policy/1.4`): authority-signed revocation lists (listed authorities only; monotonic; self-revocation meaningless), whole-graph revoked-actor enforcement, log-depth freshness without wall clocks, and docs-only rotation (revocation is not erasure).
+40. Witness quorum (§46.9, `dpp-policy/1.5`): threshold agreement over fully-verified witness attestations with DID-distinct counting per identical log state, allow-list, and fail-closed stale/cross-log witnesses.
 39. Transparency++ (§47.5/§47.6, §46.7): RFC 6962 consistency proofs via dual-mode `dpp transparency consistency` (prefix validation on emit, exact-size binding), witness-cosigned roots (`witness/v1`, genesis log-id, stale/cross-log fail-closed), and whole-graph `require_transparency_inclusion` (`dpp-policy/1.3`, CLI-supplied log, per-missing-hash violations).
 
 ---
@@ -2686,3 +2687,42 @@ revealed digests, and every attached proof.
 - Salt reuse across fields, low-entropy salts, or committing `salts.json`
   to any shared store destroys hiding completely. Tooling warns; discipline
   does the rest.
+
+## 46.9 Witness quorum (`dpp-policy/1.5`)
+
+Threshold agreement over witness-cosigned log states (§47.6): a policy
+demands that at least `count` distinct witnesses saw the *same* log state.
+
+```json
+{
+  "policy_version": "dpp-policy/1.5",
+  "witness_quorum": {
+    "count": 2,
+    "authorized_witnesses": ["did:key:z6Mk…"]
+  }
+}
+```
+
+- `count` (integer ≥ 1, required when the object is present).
+  `authorized_witnesses` (optional non-empty DID array): when present, only
+  listed witnesses count. Every entry MUST be wellformed offline Ed25519
+  `did:key`.
+- Each counted witness attestation MUST fully verify (`--kind witness`
+  against the supplied transparency log): signature, canonicality, schema,
+  subject, and recomputed log-id/root/size comparison. Stale roots, wrong
+  sizes, and cross-log replays fail closed (verification failure, exit 1),
+  never silently uncounted.
+- Distinctness counts **witness DIDs**: one witness cosigning twice counts
+  once.
+- **Same-state requirement**: quorum is satisfied iff some single
+  `(log_id, root, tree_size)` state has at least `count` distinct
+  qualifying witnesses. Two valid witnesses of *different* roots prove
+  nothing jointly; a mixed set with no state reaching quorum fails with
+  `witness-quorum-unmet`.
+- Missing `--transparency-log` (or missing `--witness` files) with the rule
+  set is a violation, not a usage error — matching the inclusion-rule
+  precedent.
+- Version contract per precedent: `1.0`–`1.4` parse unchanged; the rule
+  under older versions is a parse error.
+- Violation codes: `witness-quorum-unmet`, `unauthorized-witness`. Exit
+  code stays 3; the verifier is untouched.

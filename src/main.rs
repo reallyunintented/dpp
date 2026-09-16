@@ -642,6 +642,68 @@ fn run_policy(args: dpp::cli::PolicyArgs) -> ExitCode {
             ));
         }
     }
+    // 10. Witness quorum (§46.9): every witness fully verified against the
+    // supplied log; distinct DIDs per identical state; failures close.
+    if policy.witness_quorum.is_some() {
+        let Some(log_path) = &args.transparency_log else {
+            violations.push(dpp::policy::Violation {
+                code: "witness-quorum-unmet".to_string(),
+                message: "policy requires witness quorum but no --transparency-log supplied"
+                    .to_string(),
+            });
+            return emit_policy_verdict(&rep, &violations, &args.format, missing_approval);
+        };
+        let mut sightings = Vec::new();
+        for wit_path in &args.witness {
+            let wopts = VerifyOptions {
+                kind: Kind::Witness,
+                frame_paths: vec![],
+                frame_context_paths: vec![],
+                parent_paths: vec![],
+                decision_path_for_approval: None,
+                artifacts_dir: None,
+                transparency_log: Some(log_path.clone()),
+            };
+            match dpp::verify::verify_file(wit_path, &wopts) {
+                Ok(r) if r.valid => {
+                    let pred = match load_verified_predicate(wit_path)
+                        .ok()
+                        .and_then(|v| dpp::witness::WitnessPredicate::parse(&v).ok())
+                    {
+                        Some(p) => p,
+                        None => {
+                            let _ = writeln!(
+                                std::io::stderr(),
+                                "[FAIL] cannot parse witness {}",
+                                wit_path.display()
+                            );
+                            return ExitCode::from(1);
+                        }
+                    };
+                    sightings.push(dpp::policy::WitnessSighting {
+                        did: r.actor_id,
+                        log_id: pred.log_id,
+                        root: pred.root,
+                        size: pred.tree_size,
+                    });
+                }
+                Ok(r) => {
+                    let _ = writeln!(
+                        std::io::stderr(),
+                        "[FAIL] witness {} does not verify: {}",
+                        wit_path.display(),
+                        r.errors.join("; ")
+                    );
+                    return ExitCode::from(1);
+                }
+                Err(e) => {
+                    let _ = writeln!(std::io::stderr(), "[FAIL] {e}");
+                    return ExitCode::from(e.exit_code() as u8);
+                }
+            }
+        }
+        violations.extend(dpp::policy::evaluate_witness_quorum(&policy, &sightings));
+    }
     emit_policy_verdict(&rep, &violations, &args.format, missing_approval)
 }
 

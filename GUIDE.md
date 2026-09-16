@@ -437,6 +437,36 @@ dpp policy --decision d4.dpp.json --frame frame.dpp.json \
   `fixtures/policy/quorum-strict.json` with golden endorsements
   `endorse-1/2.dpp.json`.
 
+### Witness quorum (`dpp-policy/1.5`)
+
+Threshold agreement over *sightings*: at least two witnesses must have seen
+the *same* log state.
+
+```bash
+dpp witness-cosign --log audit-log.jsonl --key wit1.key --output w1.dpp.json
+# ... wit2 likewise ...
+
+cat > wquorum.json <<'JSON'
+{"policy_version": "dpp-policy/1.5",
+ "witness_quorum": {"count": 2,
+   "authorized_witnesses": ["did:key:z6Mk…", "did:key:z6Mk…"]}}
+JSON
+
+dpp policy --decision d4.dpp.json --frame frame.dpp.json \
+  --parent d1.dpp.json --artifacts art --policy wquorum.json \
+  --transparency-log audit-log.jsonl \
+  --witness w1.dpp.json --witness w2.dpp.json
+```
+
+- Every witness fully verifies against the supplied log first: stale roots,
+  wrong sizes, and cross-log replays fail closed (exit 1).
+- Counting is over distinct witness DIDs **per identical
+  `(log-id, root, size)` state**: two valid witnesses of *different* roots
+  prove nothing jointly. No log supplied (or no witnesses) with the rule
+  set is a violation, not a usage error. A committed example is
+  `fixtures/policy/witness-quorum-strict.json` with golden witnesses
+  `witness-1/2.dpp.json`.
+
 ## 9. Transparency log: `dpp transparency`
 
 An optional local append-only log that timestamps *which content hashes
