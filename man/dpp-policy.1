@@ -1,0 +1,40 @@
+.ie \n(.g .ds Aq \(aq
+.el .ds Aq '
+.TH dpp-policy 1  "dpp reference implementation" "DPP Manual"
+.SH NAME
+dpp\-policy \- Evaluate an organizational policy over a verified Decision
+.SH SYNOPSIS
+\fBdpp policy\fR [\fB\-\-decision\fR] [\fB\-\-frame\fR] [\fB\-\-parent\fR] [\fB\-\-artifacts\fR] [\fB\-\-policy\fR] [\fB\-\-approval\fR] [\fB\-\-endorsement\fR] [\fB\-\-transparency\-log\fR] [\fB\-\-format\fR] [\fB\-h\fR|\fB\-\-help\fR] 
+.SH DESCRIPTION
+Evaluate an organizational policy over a verified Decision
+.SH OPTIONS
+.TP
+\fB\-\-decision\fR=\fIDECISION\fR
+Decision attestation to evaluate policy over
+.TP
+\fB\-\-frame\fR=\fIFRAME\fR
+Frames needed to verify the decision graph; repeatable
+.TP
+\fB\-\-parent\fR=\fIPARENT\fR
+Parent decisions needed to verify the graph; repeatable
+.TP
+\fB\-\-artifacts\fR=\fIARTIFACTS\fR
+Artifact directory (closed set when supplied)
+.TP
+\fB\-\-policy\fR=\fIPOLICY\fR
+Policy document (dpp\-policy/1.0 JSON)
+.TP
+\fB\-\-approval\fR=\fIAPPROVAL\fR
+Approval attestations; repeatable. Required iff the policy demands human approval or quorum
+.TP
+\fB\-\-endorsement\fR=\fIENDORSEMENT\fR
+Endorsement attestations for endorsement quorum; repeatable
+.TP
+\fB\-\-transparency\-log\fR=\fItransparency\-log\fR
+Transparency log for the transparency\-inclusion rule
+.TP
+\fB\-\-format\fR=\fIFORMAT\fR [default: text]
+Output format: text | json
+.TP
+\fB\-h\fR, \fB\-\-help\fR
+Print help

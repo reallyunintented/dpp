@@ -28,7 +28,9 @@ pub fn parse_strict_statement(raw: &[u8]) -> Result<Statement, VerifyError> {
         .ok_or_else(|| VerifyError::ParseError("payload is not a JSON object".into()))?
         .clone();
     if object.len() > MAX_STATEMENT_BYTES {
-        return Err(VerifyError::ResourceLimitError("excessive object size".into()));
+        return Err(VerifyError::ResourceLimitError(
+            "excessive object size".into(),
+        ));
     }
     reject_non_ijson(&raw_value)?;
     Ok(Statement {
@@ -89,35 +91,24 @@ pub fn check_no_duplicates(text: &str) -> Result<(), VerifyError> {
                         if i + 4 >= bytes.len() {
                             return Err(VerifyError::ParseError("bad \\u escape".into()));
                         }
-                        let hex = std::str::from_utf8(&bytes[i + 1..i + 5]).map_err(|_| {
-                            VerifyError::ParseError("bad \\u escape".into())
-                        })?;
-                        let cp = u32::from_str_radix(hex, 16).map_err(|_| {
-                            VerifyError::ParseError("bad \\u escape".into())
-                        })?;
+                        let hex = std::str::from_utf8(&bytes[i + 1..i + 5])
+                            .map_err(|_| VerifyError::ParseError("bad \\u escape".into()))?;
+                        let cp = u32::from_str_radix(hex, 16)
+                            .map_err(|_| VerifyError::ParseError("bad \\u escape".into()))?;
                         // Handle surrogate pairs
                         let ch: char;
                         if (0xD800..0xDC00).contains(&cp) {
                             // high surrogate: expect \uDC00-\uDFFF
-                            if i + 10 < bytes.len()
-                                && bytes[i + 5] == b'\\'
-                                && bytes[i + 6] == b'u'
+                            if i + 10 < bytes.len() && bytes[i + 5] == b'\\' && bytes[i + 6] == b'u'
                             {
                                 let lo_hex = std::str::from_utf8(&bytes[i + 7..i + 11])
-                                    .map_err(|_| {
-                                        VerifyError::ParseError("bad surrogate".into())
-                                    })?;
-                                let lo = u32::from_str_radix(lo_hex, 16).map_err(|_| {
-                                    VerifyError::ParseError("bad surrogate".into())
-                                })?;
+                                    .map_err(|_| VerifyError::ParseError("bad surrogate".into()))?;
+                                let lo = u32::from_str_radix(lo_hex, 16)
+                                    .map_err(|_| VerifyError::ParseError("bad surrogate".into()))?;
                                 if !(0xDC00..0xE000).contains(&lo) {
-                                    return Err(VerifyError::ParseError(
-                                        "lone surrogate".into(),
-                                    ));
+                                    return Err(VerifyError::ParseError("lone surrogate".into()));
                                 }
-                                let full = 0x10000
-                                    + ((cp - 0xD800) << 10)
-                                    + (lo - 0xDC00);
+                                let full = 0x10000 + ((cp - 0xD800) << 10) + (lo - 0xDC00);
                                 ch = char::from_u32(full).ok_or_else(|| {
                                     VerifyError::ParseError("bad codepoint".into())
                                 })?;
@@ -128,9 +119,8 @@ pub fn check_no_duplicates(text: &str) -> Result<(), VerifyError> {
                         } else if (0xDC00..0xE000).contains(&cp) {
                             return Err(VerifyError::ParseError("lone surrogate".into()));
                         } else {
-                            ch = char::from_u32(cp).ok_or_else(|| {
-                                VerifyError::ParseError("bad codepoint".into())
-                            })?;
+                            ch = char::from_u32(cp)
+                                .ok_or_else(|| VerifyError::ParseError("bad codepoint".into()))?;
                         }
                         let mut buf = [0u8; 4];
                         out.extend_from_slice(ch.encode_utf8(&mut buf).as_bytes());
@@ -278,8 +268,8 @@ pub fn reject_non_ijson(value: &Value) -> Result<(), VerifyError> {
 }
 
 pub fn jcs_canonicalize(value: &Value) -> Result<Vec<u8>, VerifyError> {
-    let text =
-        jcs_to_string(value).map_err(|e| VerifyError::CanonicalityError(format!("JCS failed: {e}")))?;
+    let text = jcs_to_string(value)
+        .map_err(|e| VerifyError::CanonicalityError(format!("JCS failed: {e}")))?;
     Ok(text.into_bytes())
 }
 

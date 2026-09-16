@@ -56,9 +56,9 @@ pub fn decode_sibling_hex(s: &str) -> Result<[u8; 32], VerifyError> {
 
 /// Decode a `sha256:<hex>` root digest.
 pub fn decode_root(s: &str) -> Result<[u8; 32], VerifyError> {
-    let hex = s.strip_prefix("sha256:").ok_or_else(|| {
-        VerifyError::ParseError("root must be sha256:<hex>".into())
-    })?;
+    let hex = s
+        .strip_prefix("sha256:")
+        .ok_or_else(|| VerifyError::ParseError("root must be sha256:<hex>".into()))?;
     hex_decode64(hex)
 }
 
@@ -88,18 +88,17 @@ pub fn parse_entry_line(line: &[u8], expected_index: u64) -> Result<Entry, Verif
     crate::canonical::check_no_duplicates(text)?;
     let v: Value = serde_json::from_str(text)
         .map_err(|e| VerifyError::ParseError(format!("log line is not valid JSON: {e}")))?;
-    let obj = v.as_object().ok_or_else(|| {
-        VerifyError::ParseError("log line must be an object".into())
-    })?;
+    let obj = v
+        .as_object()
+        .ok_or_else(|| VerifyError::ParseError("log line must be an object".into()))?;
     for k in obj.keys() {
         if k != "index" && k != "hash" && k != "kind" && k != "timestamp" {
             return Err(VerifyError::ParseError(format!("unknown log field: {k}")));
         }
     }
-    let index = obj
-        .get("index")
-        .and_then(Value::as_u64)
-        .ok_or_else(|| VerifyError::ParseError("log index must be a non-negative integer".into()))?;
+    let index = obj.get("index").and_then(Value::as_u64).ok_or_else(|| {
+        VerifyError::ParseError("log index must be a non-negative integer".into())
+    })?;
     if index != expected_index {
         return Err(VerifyError::ParseError(format!(
             "log index gap: got {index}, want {expected_index}"
@@ -110,14 +109,18 @@ pub fn parse_entry_line(line: &[u8], expected_index: u64) -> Result<Entry, Verif
         .and_then(Value::as_str)
         .ok_or_else(|| VerifyError::ParseError("log hash must be a string".into()))?;
     if !crate::model::is_digest_str(hash) {
-        return Err(VerifyError::ParseError("log hash must be sha256:<hex>".into()));
+        return Err(VerifyError::ParseError(
+            "log hash must be sha256:<hex>".into(),
+        ));
     }
     let kind = obj
         .get("kind")
         .and_then(Value::as_str)
         .ok_or_else(|| VerifyError::ParseError("log kind must be a string".into()))?;
     if kind != "frame" && kind != "decision" {
-        return Err(VerifyError::ParseError("log kind must be frame|decision".into()));
+        return Err(VerifyError::ParseError(
+            "log kind must be frame|decision".into(),
+        ));
     }
     let timestamp = obj
         .get("timestamp")
@@ -138,9 +141,8 @@ pub fn parse_entry_line(line: &[u8], expected_index: u64) -> Result<Entry, Verif
             "log line is not canonical".into(),
         ));
     }
-    crate::canonical::reject_non_ijson(&v).map_err(|_| {
-        VerifyError::ParseError("log line must not contain null".into())
-    })?;
+    crate::canonical::reject_non_ijson(&v)
+        .map_err(|_| VerifyError::ParseError("log line must not contain null".into()))?;
     Ok(entry)
 }
 
@@ -252,11 +254,19 @@ pub fn verify_proof_path(
 
 /// Strict proof-document parse.
 pub fn parse_proof(value: &Value) -> Result<Proof, VerifyError> {
-    let obj = value.as_object().ok_or_else(|| {
-        VerifyError::ParseError("proof must be an object".into())
-    })?;
+    let obj = value
+        .as_object()
+        .ok_or_else(|| VerifyError::ParseError("proof must be an object".into()))?;
     for k in obj.keys() {
-        if !["proof_version", "leaf_index", "tree_size", "root", "siblings"].contains(&k.as_str()) {
+        if ![
+            "proof_version",
+            "leaf_index",
+            "tree_size",
+            "root",
+            "siblings",
+        ]
+        .contains(&k.as_str())
+        {
             return Err(VerifyError::ParseError(format!("unknown proof field: {k}")));
         }
     }
@@ -272,11 +282,15 @@ pub fn parse_proof(value: &Value) -> Result<Proof, VerifyError> {
     let leaf_index = obj
         .get("leaf_index")
         .and_then(Value::as_u64)
-        .ok_or_else(|| VerifyError::ParseError("leaf_index must be a non-negative integer".into()))?;
+        .ok_or_else(|| {
+            VerifyError::ParseError("leaf_index must be a non-negative integer".into())
+        })?;
     let tree_size = obj
         .get("tree_size")
         .and_then(Value::as_u64)
-        .ok_or_else(|| VerifyError::ParseError("tree_size must be a non-negative integer".into()))?;
+        .ok_or_else(|| {
+            VerifyError::ParseError("tree_size must be a non-negative integer".into())
+        })?;
     if tree_size == 0 || leaf_index >= tree_size {
         return Err(VerifyError::ParseError("proof index out of range".into()));
     }
@@ -293,9 +307,9 @@ pub fn parse_proof(value: &Value) -> Result<Proof, VerifyError> {
         .ok_or_else(|| VerifyError::ParseError("siblings must be an array".into()))?;
     let mut out = Vec::with_capacity(siblings.len());
     for s in siblings {
-        let hex = s.as_str().ok_or_else(|| {
-            VerifyError::ParseError("siblings must be hex strings".into())
-        })?;
+        let hex = s
+            .as_str()
+            .ok_or_else(|| VerifyError::ParseError("siblings must be hex strings".into()))?;
         hex_decode64(hex)?;
         out.push(hex.to_string());
     }
@@ -346,7 +360,9 @@ pub fn read_log(path: &std::path::Path) -> Result<Vec<Entry>, VerifyError> {
         }
         entries.push(parse_entry_line(line.as_bytes(), i as u64)?);
         if entries.len() > MAX_ENTRIES {
-            return Err(VerifyError::ResourceLimitError("too many log entries".into()));
+            return Err(VerifyError::ResourceLimitError(
+                "too many log entries".into(),
+            ));
         }
     }
     Ok(entries)
@@ -361,7 +377,9 @@ pub fn append_entry(
 ) -> Result<Entry, VerifyError> {
     let existing = read_log(path)?;
     if existing.len() >= MAX_ENTRIES {
-        return Err(VerifyError::ResourceLimitError("too many log entries".into()));
+        return Err(VerifyError::ResourceLimitError(
+            "too many log entries".into(),
+        ));
     }
     let entry = Entry {
         index: existing.len() as u64,
@@ -424,10 +442,19 @@ mod tests {
             let root = tree_root(&ls).unwrap();
             for i in 0..n {
                 let proof = inclusion_proof(&ls, i).unwrap();
-                assert!(verify_proof_path(&ls[i], i as u64, n as u64, &proof, &root), "n={n} i={i}");
+                assert!(
+                    verify_proof_path(&ls[i], i as u64, n as u64, &proof, &root),
+                    "n={n} i={i}"
+                );
                 // Wrong leaf fails (n=1 is degenerate: only one leaf exists).
                 if n > 1 {
-                    assert!(!verify_proof_path(&ls[(i + 1) % n], i as u64, n as u64, &proof, &root));
+                    assert!(!verify_proof_path(
+                        &ls[(i + 1) % n],
+                        i as u64,
+                        n as u64,
+                        &proof,
+                        &root
+                    ));
                 }
             }
         }
@@ -469,9 +496,9 @@ pub const CONSISTENCY_PROOF_VERSION: &str = "dpp-consistency-proof/1.0";
 /// Genesis log-id: SHA256 of the first entry's canonical bytes. Empty logs
 /// have no id and are unwitnessable.
 pub fn log_id(entries: &[Entry]) -> Result<[u8; 32], VerifyError> {
-    let first = entries.first().ok_or_else(|| {
-        VerifyError::ParseError("empty log has no id".into())
-    })?;
+    let first = entries
+        .first()
+        .ok_or_else(|| VerifyError::ParseError("empty log has no id".into()))?;
     let bytes = entry_bytes(first)?;
     let mut h = Sha256::new();
     h.update(&bytes);
@@ -487,13 +514,7 @@ fn largest_pow2_lt(n: usize) -> usize {
     k
 }
 
-fn subproof(
-    leaves: &[[u8; 32]],
-    offset: usize,
-    m: usize,
-    n: usize,
-    proof: &mut Vec<[u8; 32]>,
-) {
+fn subproof(leaves: &[[u8; 32]], offset: usize, m: usize, n: usize, proof: &mut Vec<[u8; 32]>) {
     // Nodes proving leaves[offset..offset+m) prefixes leaves[offset..offset+n).
     if m == n {
         return;
@@ -559,9 +580,9 @@ pub struct ConsistencyProof {
 }
 
 pub fn parse_consistency_proof(value: &Value) -> Result<ConsistencyProof, VerifyError> {
-    let obj = value.as_object().ok_or_else(|| {
-        VerifyError::ParseError("consistency proof must be an object".into())
-    })?;
+    let obj = value
+        .as_object()
+        .ok_or_else(|| VerifyError::ParseError("consistency proof must be an object".into()))?;
     for k in obj.keys() {
         if ![
             "proof_version",
@@ -588,18 +609,19 @@ pub fn parse_consistency_proof(value: &Value) -> Result<ConsistencyProof, Verify
         )));
     }
     let get_digest = |k: &str| {
-        let s = obj.get(k).and_then(Value::as_str).ok_or_else(|| {
-            VerifyError::ParseError(format!("{k} must be a string"))
-        })?;
+        let s = obj
+            .get(k)
+            .and_then(Value::as_str)
+            .ok_or_else(|| VerifyError::ParseError(format!("{k} must be a string")))?;
         if !crate::model::is_digest_str(s) {
             return Err(VerifyError::ParseError(format!("{k} must be sha256:<hex>")));
         }
         Ok(s.to_string())
     };
     let get_size = |k: &str| {
-        obj.get(k).and_then(Value::as_u64).ok_or_else(|| {
-            VerifyError::ParseError(format!("{k} must be a non-negative integer"))
-        })
+        obj.get(k)
+            .and_then(Value::as_u64)
+            .ok_or_else(|| VerifyError::ParseError(format!("{k} must be a non-negative integer")))
     };
     let old_size = get_size("old_size")?;
     let new_size = get_size("new_size")?;
@@ -614,9 +636,9 @@ pub fn parse_consistency_proof(value: &Value) -> Result<ConsistencyProof, Verify
         .ok_or_else(|| VerifyError::ParseError("nodes must be an array".into()))?;
     let mut out = Vec::with_capacity(nodes.len());
     for s in nodes {
-        let hex = s.as_str().ok_or_else(|| {
-            VerifyError::ParseError("nodes must be hex strings".into())
-        })?;
+        let hex = s
+            .as_str()
+            .ok_or_else(|| VerifyError::ParseError("nodes must be hex strings".into()))?;
         hex_decode64(hex)?;
         out.push(hex.to_string());
     }
@@ -659,7 +681,13 @@ mod consistency_tests {
                 assert!(verify_consistency(&ls, &old_root, old, &proof, &new_root));
                 // Truncated node set fails (unless already empty).
                 if !proof.is_empty() {
-                    assert!(!verify_consistency(&ls, &old_root, old, &proof[..proof.len() - 1], &new_root));
+                    assert!(!verify_consistency(
+                        &ls,
+                        &old_root,
+                        old,
+                        &proof[..proof.len() - 1],
+                        &new_root
+                    ));
                 }
             }
         }

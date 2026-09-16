@@ -197,7 +197,15 @@ fn decision_sign_verify_roundtrip_with_unresolved() {
     let rep = verify_file(&dp, &opts).unwrap();
     assert!(rep.valid, "{:?}", rep.errors);
     let counts = rep.counts.unwrap();
-    assert_eq!((counts.candidates, counts.selected, counts.rejected, counts.unresolved), (3, 1, 1, 1));
+    assert_eq!(
+        (
+            counts.candidates,
+            counts.selected,
+            counts.rejected,
+            counts.unresolved
+        ),
+        (3, 1, 1, 1)
+    );
     assert!(rep.warnings.iter().any(|w| w.code == "unresolved"));
     assert_eq!(rep.decision_hash.unwrap(), dh);
 }
@@ -284,9 +292,24 @@ fn args(v: &[&str]) -> Vec<String> {
 #[test]
 fn grammar_valid_scope_parses() {
     let r = parse_sign_args(&args(&[
-        "--frame", "f.json", "--select", "P1", "--reject", "P2", "--reason", "bad",
-        "--evidence", "e.txt", "--unresolved", "P3", "--note", "later",
-        "--key", "k", "--output", "o",
+        "--frame",
+        "f.json",
+        "--select",
+        "P1",
+        "--reject",
+        "P2",
+        "--reason",
+        "bad",
+        "--evidence",
+        "e.txt",
+        "--unresolved",
+        "P3",
+        "--note",
+        "later",
+        "--key",
+        "k",
+        "--output",
+        "o",
     ]))
     .unwrap();
     assert_eq!(r.rejections.len(), 1);
@@ -305,7 +328,16 @@ fn grammar_dangling_reason_fails() {
 #[test]
 fn grammar_dangling_evidence_fails() {
     assert!(parse_sign_args(&args(&[
-        "--frame", "f.json", "--select", "P1", "--evidence", "e", "--key", "k", "--output", "o",
+        "--frame",
+        "f.json",
+        "--select",
+        "P1",
+        "--evidence",
+        "e",
+        "--key",
+        "k",
+        "--output",
+        "o",
     ]))
     .is_err());
 }
@@ -321,8 +353,20 @@ fn grammar_missing_reason_fails() {
 #[test]
 fn grammar_evidence_before_reason_fails() {
     assert!(parse_sign_args(&args(&[
-        "--frame", "f.json", "--select", "P1", "--reject", "P2", "--evidence", "e",
-        "--reason", "r", "--key", "k", "--output", "o",
+        "--frame",
+        "f.json",
+        "--select",
+        "P1",
+        "--reject",
+        "P2",
+        "--evidence",
+        "e",
+        "--reason",
+        "r",
+        "--key",
+        "k",
+        "--output",
+        "o",
     ]))
     .is_err());
 }
@@ -330,8 +374,8 @@ fn grammar_evidence_before_reason_fails() {
 #[test]
 fn grammar_double_reason_fails() {
     assert!(parse_sign_args(&args(&[
-        "--frame", "f.json", "--select", "P1", "--reject", "P2", "--reason", "a",
-        "--reason", "b", "--key", "k", "--output", "o",
+        "--frame", "f.json", "--select", "P1", "--reject", "P2", "--reason", "a", "--reason", "b",
+        "--key", "k", "--output", "o",
     ]))
     .is_err());
 }
@@ -350,19 +394,43 @@ fn parent_hashes_sorted_dedup_deterministic() {
     let fx = setup();
     let fkey = test_key(21);
     let dkey = test_key(22);
-    let (fenv, fh) = build_frame(&fkey, &fx.policy, &[], &[fx.p1.clone()], "system", 1).unwrap();
+    let (fenv, fh) = build_frame(
+        &fkey,
+        &fx.policy,
+        &[],
+        std::slice::from_ref(&fx.p1),
+        "system",
+        1,
+    )
+    .unwrap();
     let fp = fx.dir.path().join("f.json");
     std::fs::write(&fp, &fenv).unwrap();
     let cands: HashSet<String> = frame_candidates_of(&fp).unwrap();
     let (e1, h1) = build_decision(
-        &dkey, &fh, &cands, &fx.p1, &[], &[],
-        &["sha256:".to_string() + &"ab".repeat(32), "sha256:".to_string() + &"aa".repeat(32)],
+        &dkey,
+        &fh,
+        &cands,
+        &fx.p1,
+        &[],
+        &[],
+        &[
+            "sha256:".to_string() + &"ab".repeat(32),
+            "sha256:".to_string() + &"aa".repeat(32),
+        ],
         "ai",
     )
     .unwrap();
     let (e2, h2) = build_decision(
-        &dkey, &fh, &cands, &fx.p1, &[], &[],
-        &["sha256:".to_string() + &"aa".repeat(32), "sha256:".to_string() + &"ab".repeat(32)],
+        &dkey,
+        &fh,
+        &cands,
+        &fx.p1,
+        &[],
+        &[],
+        &[
+            "sha256:".to_string() + &"aa".repeat(32),
+            "sha256:".to_string() + &"ab".repeat(32),
+        ],
         "ai",
     )
     .unwrap();

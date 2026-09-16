@@ -85,7 +85,10 @@ fn build_chain() -> Chain {
             "Out of scope for INC-4417; queue rewrite not required.",
             vec![],
         )],
-        &[unr(&a("P3.diff"), "Vendor bundle deferred to security review.")],
+        &[unr(
+            &a("P3.diff"),
+            "Vendor bundle deferred to security review.",
+        )],
         &[],
         "ai",
     )
@@ -227,7 +230,15 @@ fn orchestrated_graph_verifies_with_evaluations() {
     assert!(rep.valid, "{:?}", rep.errors);
     assert!(rep.warnings.is_empty(), "{:?}", rep.warnings);
     let counts = rep.counts.unwrap();
-    assert_eq!((counts.candidates, counts.selected, counts.rejected, counts.unresolved), (3, 1, 2, 0));
+    assert_eq!(
+        (
+            counts.candidates,
+            counts.selected,
+            counts.rejected,
+            counts.unresolved
+        ),
+        (3, 1, 2, 0)
+    );
 
     let rep_a = verify_file(
         &c.approval,

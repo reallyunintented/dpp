@@ -48,7 +48,9 @@ pub fn parse_statement(value: &Value) -> Result<ParsedStatement, VerifyError> {
         .ok_or_else(|| VerifyError::ParseError("Statement.predicate missing".into()))?
         .clone();
     if !predicate.is_object() {
-        return Err(VerifyError::ParseError("Statement.predicate must be an object".into()));
+        return Err(VerifyError::ParseError(
+            "Statement.predicate must be an object".into(),
+        ));
     }
     Ok(ParsedStatement {
         subject,

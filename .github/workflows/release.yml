@@ -1,0 +1,44 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*"
+
+jobs:
+  release:
+    # Custom scripts/linker.sh targets Linux only.
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@1.98.1
+      - run: cargo build --offline --release
+      - name: checksums
+        run: |
+          sha256sum target/release/dpp > SHA256SUMS
+          cat SHA256SUMS
+      - name: DPP build receipt
+        # Ephemeral CI key: this attests *that CI built these bytes*, not
+        # any authority. Verify with: dpp verify release-decision.dpp.json
+        # --kind decision --frame release-frame.dpp.json --artifacts .
+        run: |
+          DPP="cargo run --offline --quiet --bin dpp --"
+          $DPP keygen --output /tmp/rel.key --type ed25519
+          BIN=target/release/dpp
+          $DPP frame --policy Cargo.toml \
+            --candidate "$BIN" --key /tmp/rel.key \
+            --authority-type system --output release-frame.dpp.json
+          $DPP sign --frame release-frame.dpp.json \
+            --select "$BIN" --key /tmp/rel.key \
+            --output release-decision.dpp.json
+          rm -f /tmp/rel.key
+      - name: publish
+        uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            target/release/dpp
+            SHA256SUMS
+            release-frame.dpp.json
+            release-decision.dpp.json

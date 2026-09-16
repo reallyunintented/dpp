@@ -34,7 +34,12 @@ fn anchor_prove_verify_roundtrip() {
             .arg(format!("{}", 1760000300 + i))
             .output()
             .unwrap();
-        assert_eq!(out.status.code(), Some(0), "stderr: {}", String::from_utf8_lossy(&out.stderr));
+        assert_eq!(
+            out.status.code(),
+            Some(0),
+            "stderr: {}",
+            String::from_utf8_lossy(&out.stderr)
+        );
     }
     // Root reports size 5.
     let out = Command::new(bin())
@@ -54,7 +59,12 @@ fn anchor_prove_verify_roundtrip() {
             .arg(&proof)
             .output()
             .unwrap();
-        assert_eq!(out.status.code(), Some(0), "stderr: {}", String::from_utf8_lossy(&out.stderr));
+        assert_eq!(
+            out.status.code(),
+            Some(0),
+            "stderr: {}",
+            String::from_utf8_lossy(&out.stderr)
+        );
         let out = Command::new(bin())
             .args(["transparency", "verify", "--log"])
             .arg(&log)
@@ -62,7 +72,12 @@ fn anchor_prove_verify_roundtrip() {
             .arg(&proof)
             .output()
             .unwrap();
-        assert_eq!(out.status.code(), Some(0), "stderr: {}", String::from_utf8_lossy(&out.stderr));
+        assert_eq!(
+            out.status.code(),
+            Some(0),
+            "stderr: {}",
+            String::from_utf8_lossy(&out.stderr)
+        );
         // And without proof.
         let out = Command::new(bin())
             .args(["transparency", "verify", "--log"])
@@ -234,8 +249,7 @@ fn duplicate_anchor_gets_new_index() {
         .status()
         .unwrap()
         .success());
-    let v: serde_json::Value =
-        serde_json::from_slice(&std::fs::read(&proof).unwrap()).unwrap();
+    let v: serde_json::Value = serde_json::from_slice(&std::fs::read(&proof).unwrap()).unwrap();
     assert_eq!(v["leaf_index"], 0);
     assert_eq!(v["tree_size"], 2);
 }
@@ -293,14 +307,22 @@ fn anchor_attestation_infers_kind() {
     // Real frame + decision envelopes anchor with inferred kinds.
     let dir = tempfile::tempdir().unwrap();
     let log = tlog(dir.path());
-    for f in ["fixtures/multi-agent/frame.dpp.json", "fixtures/multi-agent/d4.dpp.json"] {
+    for f in [
+        "fixtures/multi-agent/frame.dpp.json",
+        "fixtures/multi-agent/d4.dpp.json",
+    ] {
         let out = Command::new(bin())
             .args(["transparency", "anchor", "--log"])
             .arg(&log)
             .args(["--attestation", f, "--timestamp", "9"])
             .output()
             .unwrap();
-        assert_eq!(out.status.code(), Some(0), "stderr: {}", String::from_utf8_lossy(&out.stderr));
+        assert_eq!(
+            out.status.code(),
+            Some(0),
+            "stderr: {}",
+            String::from_utf8_lossy(&out.stderr)
+        );
     }
     let text = std::fs::read_to_string(&log).unwrap();
     assert!(text.contains("\"kind\":\"frame\""));
@@ -325,10 +347,9 @@ fn golden_log_and_proof() {
         .output()
         .unwrap();
     assert_eq!(out.status.code(), Some(0));
-    let proof: serde_json::Value = serde_json::from_slice(
-        &std::fs::read("fixtures/transparency/proof-d4.json").unwrap(),
-    )
-    .unwrap();
+    let proof: serde_json::Value =
+        serde_json::from_slice(&std::fs::read("fixtures/transparency/proof-d4.json").unwrap())
+            .unwrap();
     let stdout = String::from_utf8_lossy(&out.stdout).to_string();
     assert!(stdout.contains(proof["root"].as_str().unwrap()));
     // Golden proof verifies.
@@ -336,10 +357,20 @@ fn golden_log_and_proof() {
     let out = Command::new(bin())
         .args(["transparency", "verify", "--log"])
         .arg(log)
-        .args(["--hash", &d4hash, "--proof", "fixtures/transparency/proof-d4.json"])
+        .args([
+            "--hash",
+            &d4hash,
+            "--proof",
+            "fixtures/transparency/proof-d4.json",
+        ])
         .output()
         .unwrap();
-    assert_eq!(out.status.code(), Some(0), "stderr: {}", String::from_utf8_lossy(&out.stderr));
+    assert_eq!(
+        out.status.code(),
+        Some(0),
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
     // Re-proving reproduces the golden proof bytes.
     let dir = tempfile::tempdir().unwrap();
     let regen = dir.path().join("regen.json");
@@ -356,10 +387,8 @@ fn golden_log_and_proof() {
         std::fs::read("fixtures/transparency/proof-d4.json").unwrap()
     );
     // Proof conforms to the published schema's required set.
-    let schema: serde_json::Value = serde_json::from_slice(
-        &std::fs::read("schema/transparency-proof.json").unwrap(),
-    )
-    .unwrap();
+    let schema: serde_json::Value =
+        serde_json::from_slice(&std::fs::read("schema/transparency-proof.json").unwrap()).unwrap();
     for req in schema["required"].as_array().unwrap() {
         assert!(proof.get(req.as_str().unwrap()).is_some());
     }

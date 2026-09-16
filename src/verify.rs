@@ -97,7 +97,12 @@ fn verify_single_node(raw: &[u8], path: &Path, kind: Kind) -> Result<SingleNode,
             // 11. subject.
             let expected = crate::projection::expected_frame_subject(&fh)?;
             crate::projection::check_subject(&parsed.subject, &expected)?;
-            (did, atype, fh, vec!["predicate hash valid", "subject projection valid"])
+            (
+                did,
+                atype,
+                fh,
+                vec!["predicate hash valid", "subject projection valid"],
+            )
         }
         Kind::Decision => {
             let dp = crate::decision::DecisionPredicate::parse(&parsed.predicate)?;
@@ -114,7 +119,12 @@ fn verify_single_node(raw: &[u8], path: &Path, kind: Kind) -> Result<SingleNode,
             let dh = crate::decision::decision_hash(&parsed.predicate)?;
             let expected = crate::projection::expected_decision_subject(&dh)?;
             crate::projection::check_subject(&parsed.subject, &expected)?;
-            (did, atype, dh, vec!["predicate hash valid", "subject projection valid"])
+            (
+                did,
+                atype,
+                dh,
+                vec!["predicate hash valid", "subject projection valid"],
+            )
         }
         Kind::Approval => {
             let ap = crate::approval::ApprovalPredicate::parse(&parsed.predicate)?;
@@ -129,10 +139,14 @@ fn verify_single_node(raw: &[u8], path: &Path, kind: Kind) -> Result<SingleNode,
                 ));
             }
             // Approval has no content hash of its own; use decision_hash ref.
-            let expected =
-                crate::projection::expected_decision_subject(&ap.decision_hash)?;
+            let expected = crate::projection::expected_decision_subject(&ap.decision_hash)?;
             crate::projection::check_subject(&parsed.subject, &expected)?;
-            (did, atype, ap.decision_hash.clone(), vec!["subject projection valid"])
+            (
+                did,
+                atype,
+                ap.decision_hash.clone(),
+                vec!["subject projection valid"],
+            )
         }
         Kind::Endorsement => {
             let ep = crate::endorsement::EndorsementPredicate::parse(&parsed.predicate)?;
@@ -149,10 +163,14 @@ fn verify_single_node(raw: &[u8], path: &Path, kind: Kind) -> Result<SingleNode,
             // Endorsement has no content hash of its own; the report hash
             // is the referenced frame hash, and the subject must equal the
             // frame projection for it.
-            let expected =
-                crate::projection::expected_frame_subject(&ep.frame_hash)?;
+            let expected = crate::projection::expected_frame_subject(&ep.frame_hash)?;
             crate::projection::check_subject(&parsed.subject, &expected)?;
-            (did, atype, ep.frame_hash.clone(), vec!["subject projection valid"])
+            (
+                did,
+                atype,
+                ep.frame_hash.clone(),
+                vec!["subject projection valid"],
+            )
         }
         Kind::Counterfactual => {
             let cp = crate::counterfactual::CounterfactualPredicate::parse(&parsed.predicate)?;
@@ -168,10 +186,14 @@ fn verify_single_node(raw: &[u8], path: &Path, kind: Kind) -> Result<SingleNode,
             }
             // No content hash of its own; the report hash is the referenced
             // decision hash, and the subject must equal its projection.
-            let expected =
-                crate::projection::expected_decision_subject(&cp.decision_hash)?;
+            let expected = crate::projection::expected_decision_subject(&cp.decision_hash)?;
             crate::projection::check_subject(&parsed.subject, &expected)?;
-            (did, atype, cp.decision_hash.clone(), vec!["subject projection valid"])
+            (
+                did,
+                atype,
+                cp.decision_hash.clone(),
+                vec!["subject projection valid"],
+            )
         }
         Kind::Redaction => {
             let rp = crate::redaction::RedactionPredicate::parse(&parsed.predicate)?;
@@ -185,10 +207,14 @@ fn verify_single_node(raw: &[u8], path: &Path, kind: Kind) -> Result<SingleNode,
                     "payload is not RFC 8785 canonical".into(),
                 ));
             }
-            let expected =
-                crate::projection::expected_decision_subject(&rp.decision_hash)?;
+            let expected = crate::projection::expected_decision_subject(&rp.decision_hash)?;
             crate::projection::check_subject(&parsed.subject, &expected)?;
-            (did, atype, rp.decision_hash.clone(), vec!["subject projection valid"])
+            (
+                did,
+                atype,
+                rp.decision_hash.clone(),
+                vec!["subject projection valid"],
+            )
         }
         Kind::Witness => {
             let wp = crate::witness::WitnessPredicate::parse(&parsed.predicate)?;
@@ -206,7 +232,12 @@ fn verify_single_node(raw: &[u8], path: &Path, kind: Kind) -> Result<SingleNode,
             // transparency projection for it.
             let expected = crate::projection::expected_transparency_subject(&wp.root)?;
             crate::projection::check_subject(&parsed.subject, &expected)?;
-            (did, atype, wp.root.clone(), vec!["subject projection valid"])
+            (
+                did,
+                atype,
+                wp.root.clone(),
+                vec!["subject projection valid"],
+            )
         }
     };
 
@@ -260,7 +291,9 @@ fn verify_single_node(raw: &[u8], path: &Path, kind: Kind) -> Result<SingleNode,
                     id: actor_id.clone(),
                     actor_type: crate::model::ActorType::Human,
                 },
-                outcome: crate::decision::Outcome { selected: String::new() },
+                outcome: crate::decision::Outcome {
+                    selected: String::new(),
+                },
                 rejections: None,
                 unresolved: None,
                 evaluations: None,
@@ -272,26 +305,30 @@ fn verify_single_node(raw: &[u8], path: &Path, kind: Kind) -> Result<SingleNode,
         // Endorsements, counterfactuals, redactions, and witnesses are never
         // indexed into the decision graph; their verify_file arms resolve
         // references directly.
-        Kind::Endorsement | Kind::Counterfactual | Kind::Redaction | Kind::Witness => IndexedNode::Decision(IndexedDecision {
-            path: path.to_path_buf(),
-            decision_hash: content_hash.clone(),
-            frame_hash: content_hash.clone(),
-            parents: vec![],
-            predicate: crate::decision::DecisionPredicate {
+        Kind::Endorsement | Kind::Counterfactual | Kind::Redaction | Kind::Witness => {
+            IndexedNode::Decision(IndexedDecision {
+                path: path.to_path_buf(),
+                decision_hash: content_hash.clone(),
                 frame_hash: content_hash.clone(),
-                decision_actor: crate::decision::DecisionActor {
-                    id: actor_id.clone(),
-                    actor_type: crate::model::ActorType::Human,
+                parents: vec![],
+                predicate: crate::decision::DecisionPredicate {
+                    frame_hash: content_hash.clone(),
+                    decision_actor: crate::decision::DecisionActor {
+                        id: actor_id.clone(),
+                        actor_type: crate::model::ActorType::Human,
+                    },
+                    outcome: crate::decision::Outcome {
+                        selected: String::new(),
+                    },
+                    rejections: None,
+                    unresolved: None,
+                    evaluations: None,
+                    execution_context: None,
+                    parent_decisions: None,
                 },
-                outcome: crate::decision::Outcome { selected: String::new() },
-                rejections: None,
-                unresolved: None,
-                evaluations: None,
-                execution_context: None,
-                parent_decisions: None,
-            },
-            predicate_value: Value::Null,
-        }),
+                predicate_value: Value::Null,
+            })
+        }
     };
     Ok(SingleNode {
         node,
@@ -307,7 +344,9 @@ fn read_limited(path: &Path) -> Result<Vec<u8>, VerifyError> {
     let md = std::fs::metadata(path)
         .map_err(|e| VerifyError::ParseError(format!("cannot read {}: {e}", path.display())))?;
     if md.len() > crate::dsse::MAX_ENVELOPE_BYTES as u64 {
-        return Err(VerifyError::ResourceLimitError("attestation too large".into()));
+        return Err(VerifyError::ResourceLimitError(
+            "attestation too large".into(),
+        ));
     }
     std::fs::read(path)
         .map_err(|e| VerifyError::ParseError(format!("cannot read {}: {e}", path.display())))
@@ -328,13 +367,15 @@ fn scan_artifacts(dir: &Path) -> Result<HashMap<String, PathBuf>, VerifyError> {
         if name.starts_with('.') {
             continue;
         }
-        let ty = e.file_type().map_err(|e| VerifyError::EvidenceError(format!("ft: {e}")))?;
+        let ty = e
+            .file_type()
+            .map_err(|e| VerifyError::EvidenceError(format!("ft: {e}")))?;
         if ty.is_symlink() || !ty.is_file() {
             continue;
         }
         let p = e.path();
-        let md = std::fs::metadata(&p)
-            .map_err(|e| VerifyError::EvidenceError(format!("stat: {e}")))?;
+        let md =
+            std::fs::metadata(&p).map_err(|e| VerifyError::EvidenceError(format!("stat: {e}")))?;
         if md.len() > MAX_ARTIFACT_BYTES {
             return Err(VerifyError::ResourceLimitError(format!(
                 "artifact too large: {}",
@@ -343,11 +384,15 @@ fn scan_artifacts(dir: &Path) -> Result<HashMap<String, PathBuf>, VerifyError> {
         }
         total += md.len();
         if total > MAX_ARTIFACT_TOTAL_BYTES {
-            return Err(VerifyError::ResourceLimitError("total artifact bytes exceeded".into()));
+            return Err(VerifyError::ResourceLimitError(
+                "total artifact bytes exceeded".into(),
+            ));
         }
         count += 1;
         if count > MAX_ARTIFACT_ENTRIES {
-            return Err(VerifyError::ResourceLimitError("too many artifact entries".into()));
+            return Err(VerifyError::ResourceLimitError(
+                "too many artifact entries".into(),
+            ));
         }
         let data = std::fs::read(&p)
             .map_err(|e| VerifyError::EvidenceError(format!("read artifact: {e}")))?;
@@ -396,9 +441,11 @@ fn verify_decision_recursive(
 
     // 16. parents recurse.
     for p in node.parents.iter() {
-        let child = ctx.graph.decisions.get(p).ok_or_else(|| {
-            VerifyError::ParentGraphError(format!("missing parent {p}"))
-        })?;
+        let child = ctx
+            .graph
+            .decisions
+            .get(p)
+            .ok_or_else(|| VerifyError::ParentGraphError(format!("missing parent {p}")))?;
         verify_decision_recursive(child, ctx, dfs, false)?;
     }
     // 17. evidence (only when --artifacts supplied).
@@ -468,9 +515,7 @@ fn counterfactual_predicate_of(
 }
 
 /// Re-read a witness target's predicate (already structurally verified).
-fn witness_predicate_of(
-    target: &Path,
-) -> Result<crate::witness::WitnessPredicate, VerifyError> {
+fn witness_predicate_of(target: &Path) -> Result<crate::witness::WitnessPredicate, VerifyError> {
     let raw = read_limited(target)?;
     let env = crate::dsse::parse_envelope(&raw)?;
     let stmt = crate::canonical::parse_strict_statement(&env.payload)?;
@@ -494,7 +539,8 @@ pub fn verify_envelope_bytes(
     opts: &VerifyOptions,
 ) -> Result<Report, VerifyError> {
     // Structural single-node verification first (steps 1–11).
-    let single = verify_single_node(raw, display, opts.kind).map_err(|e| match e {        VerifyError::SchemaError(_)
+    let single = verify_single_node(raw, display, opts.kind).map_err(|e| match e {
+        VerifyError::SchemaError(_)
         | VerifyError::CanonicalityError(_)
         | VerifyError::SignatureError(_)
         | VerifyError::IdentityBindingError(_)
@@ -556,116 +602,125 @@ pub fn verify_envelope_bytes(
     };
 
     let mut ok_lines = single.ok_lines.clone();
-    let mut warnings: Vec<Warning> = graph.warnings.drain(..).collect();
+    let mut warnings: Vec<Warning> = std::mem::take(&mut graph.warnings);
 
-    let result: Result<(Option<String>, Option<String>, Option<crate::decision::Counts>, bool), VerifyError> =
-        (|| {
-            match opts.kind {
-                Kind::Frame => {
-                    let IndexedNode::Frame(f) = &single.node else {
-                        return Err(VerifyError::SchemaError("expected frame".into()));
-                    };
-                    if let Some(art) = &artifacts {
-                        for d in f.digests.iter() {
-                            if !art.contains_key(d) {
-                                return Err(VerifyError::EvidenceError(format!(
-                                    "missing artifact {d}"
-                                )));
-                            }
+    type VerifyOutcome = (
+        Option<String>,
+        Option<String>,
+        Option<crate::decision::Counts>,
+        bool,
+    );
+    let result: Result<VerifyOutcome, VerifyError> = (|| {
+        match opts.kind {
+            Kind::Frame => {
+                let IndexedNode::Frame(f) = &single.node else {
+                    return Err(VerifyError::SchemaError("expected frame".into()));
+                };
+                if let Some(art) = &artifacts {
+                    for d in f.digests.iter() {
+                        if !art.contains_key(d) {
+                            return Err(VerifyError::EvidenceError(format!(
+                                "missing artifact {d}"
+                            )));
                         }
-                        let used: HashSet<String> = f.digests.iter().cloned().collect();
-                        let unref = art.len().saturating_sub(
-                            art.keys().filter(|k| used.contains(*k)).count(),
-                        );
-                        if unref > 0 {
-                            warnings.push(Warning::new(
-                                "unreferenced-artifacts",
-                                format!(
-                                    "Artifact directory contains {unref} unreferenced files; ignored."
-                                ),
-                                String::new(),
-                            ));
-                        }
-                        return Ok((Some(f.frame_hash.clone()), None, None, true));
                     }
-                    warnings.push(Warning::new(
-                        "no-artifacts",
-                        "No --artifacts supplied; artifact availability not asserted.".into(),
-                        String::new(),
-                    ));
-                    Ok((Some(f.frame_hash.clone()), None, None, false))
+                    let used: HashSet<String> = f.digests.iter().cloned().collect();
+                    let unref = art
+                        .len()
+                        .saturating_sub(art.keys().filter(|k| used.contains(*k)).count());
+                    if unref > 0 {
+                        warnings.push(Warning::new(
+                            "unreferenced-artifacts",
+                            format!(
+                                "Artifact directory contains {unref} unreferenced files; ignored."
+                            ),
+                            String::new(),
+                        ));
+                    }
+                    return Ok((Some(f.frame_hash.clone()), None, None, true));
                 }
-                Kind::Decision => {
-                    let IndexedNode::Decision(root) = &single.node else {
-                        return Err(VerifyError::SchemaError("expected decision".into()));
-                    };
-                    let art_ref = artifacts.as_ref();
-                    let used_set = std::cell::RefCell::new(HashSet::new());
-                    let ctx = Ctx {
-                        graph: &graph,
-                        artifacts: art_ref,
-                        artifact_used: used_set,
-                    };
-                    let mut dfs = Dfs::new();
-                    // Root frame must be in supplied set.
-                    if !graph.frames.contains_key(&root.frame_hash) {
-                        return Err(VerifyError::FrameBindingError(format!(
-                            "missing frame {}",
-                            root.frame_hash
-                        )));
-                    }
-                    let counts = verify_decision_recursive(root, &ctx, &mut dfs, true)?;
-                    // Warn on unreferenced supplied parents/frames.
-                    // (The root itself is the target file, not a supplied
-                    // parent, so seed the traversal with its references.)
-                    let mut referenced_frames = HashSet::new();
-                    let mut referenced_decisions = HashSet::new();
-                    {
-                        let mut stack: Vec<String> = root.parents.clone();
-                        referenced_decisions.insert(root.decision_hash.clone());
-                        referenced_frames.insert(root.frame_hash.clone());
-                        while let Some(h) = stack.pop() {
-                            if !referenced_decisions.insert(h.clone()) {
-                                continue;
-                            }
-                            if let Some(n) = graph.decisions.get(&h) {
-                                referenced_frames.insert(n.frame_hash.clone());
-                                for p in &n.parents {
-                                    if referenced_decisions.insert(p.clone()) {
-                                        stack.push(p.clone());
-                                    }
+                warnings.push(Warning::new(
+                    "no-artifacts",
+                    "No --artifacts supplied; artifact availability not asserted.".into(),
+                    String::new(),
+                ));
+                Ok((Some(f.frame_hash.clone()), None, None, false))
+            }
+            Kind::Decision => {
+                let IndexedNode::Decision(root) = &single.node else {
+                    return Err(VerifyError::SchemaError("expected decision".into()));
+                };
+                let art_ref = artifacts.as_ref();
+                let used_set = std::cell::RefCell::new(HashSet::new());
+                let ctx = Ctx {
+                    graph: &graph,
+                    artifacts: art_ref,
+                    artifact_used: used_set,
+                };
+                let mut dfs = Dfs::new();
+                // Root frame must be in supplied set.
+                if !graph.frames.contains_key(&root.frame_hash) {
+                    return Err(VerifyError::FrameBindingError(format!(
+                        "missing frame {}",
+                        root.frame_hash
+                    )));
+                }
+                let counts = verify_decision_recursive(root, &ctx, &mut dfs, true)?;
+                // Warn on unreferenced supplied parents/frames.
+                // (The root itself is the target file, not a supplied
+                // parent, so seed the traversal with its references.)
+                let mut referenced_frames = HashSet::new();
+                let mut referenced_decisions = HashSet::new();
+                {
+                    let mut stack: Vec<String> = root.parents.clone();
+                    referenced_decisions.insert(root.decision_hash.clone());
+                    referenced_frames.insert(root.frame_hash.clone());
+                    while let Some(h) = stack.pop() {
+                        if !referenced_decisions.insert(h.clone()) {
+                            continue;
+                        }
+                        if let Some(n) = graph.decisions.get(&h) {
+                            referenced_frames.insert(n.frame_hash.clone());
+                            for p in &n.parents {
+                                if referenced_decisions.insert(p.clone()) {
+                                    stack.push(p.clone());
                                 }
                             }
                         }
                     }
-                    for (h, f) in &graph.frames {
-                        if !referenced_frames.contains(h) {
-                            warnings.push(Warning::new(
-                                "unreferenced-frame",
-                                format!("Ignored unreferenced frame: {}", f.path.display()),
-                                h.clone(),
-                            ));
-                        }
+                }
+                for (h, f) in &graph.frames {
+                    if !referenced_frames.contains(h) {
+                        warnings.push(Warning::new(
+                            "unreferenced-frame",
+                            format!("Ignored unreferenced frame: {}", f.path.display()),
+                            h.clone(),
+                        ));
                     }
-                    for (h, d) in &graph.decisions {
-                        if !referenced_decisions.contains(h) {
-                            warnings.push(Warning::new(
-                                "unreferenced-parent",
-                                format!("Ignored unreferenced parent: {}", d.path.display()),
-                                h.clone(),
-                            ));
-                        }
+                }
+                for (h, d) in &graph.decisions {
+                    if !referenced_decisions.contains(h) {
+                        warnings.push(Warning::new(
+                            "unreferenced-parent",
+                            format!("Ignored unreferenced parent: {}", d.path.display()),
+                            h.clone(),
+                        ));
                     }
-                    ok_lines.extend(vec![
+                }
+                ok_lines.extend(
+                    vec![
                         "Frame binding valid",
                         "candidate closure valid",
                         "candidate accounting complete",
                         "status buckets disjoint",
                         "parent decision graph valid",
                         "evidence hashes valid",
-                    ].into_iter().map(str::to_string));
-                    if counts.unresolved > 0 {
-                        warnings.push(Warning::new(
+                    ]
+                    .into_iter()
+                    .map(str::to_string),
+                );
+                if counts.unresolved > 0 {
+                    warnings.push(Warning::new(
                             "unresolved",
                             format!(
                                 "{} candidates are unresolved; no evaluation/rejection claim is made for them.",
@@ -673,229 +728,228 @@ pub fn verify_envelope_bytes(
                             ),
                             String::new(),
                         ));
-                    }
-                    if let Some(art) = &artifacts {
-                        let used = ctx.artifact_used.borrow();
-                        let unref = art.len().saturating_sub(
-                            art.keys().filter(|k| used.contains(*k)).count(),
-                        );
-                        if unref > 0 {
-                            warnings.push(Warning::new(
-                                "unreferenced-artifacts",
-                                format!(
-                                    "Artifact directory contains {unref} unreferenced files; ignored."
-                                ),
-                                String::new(),
-                            ));
-                        }
-                        Ok((
-                            Some(root.frame_hash.clone()),
-                            Some(root.decision_hash.clone()),
-                            Some(counts),
-                            true,
-                        ))
-                    } else {
+                }
+                if let Some(art) = &artifacts {
+                    let used = ctx.artifact_used.borrow();
+                    let unref = art
+                        .len()
+                        .saturating_sub(art.keys().filter(|k| used.contains(*k)).count());
+                    if unref > 0 {
                         warnings.push(Warning::new(
-                            "no-artifacts",
-                            "No --artifacts supplied; artifact availability not asserted.".into(),
+                            "unreferenced-artifacts",
+                            format!(
+                                "Artifact directory contains {unref} unreferenced files; ignored."
+                            ),
                             String::new(),
                         ));
-                        Ok((
-                            Some(root.frame_hash.clone()),
-                            Some(root.decision_hash.clone()),
-                            Some(counts),
-                            false,
-                        ))
                     }
-                }
-                Kind::Approval => {
-                    // Approval: load + verify referenced decision, compare hash.
-                    let dec_path = opts.decision_path_for_approval.as_ref().ok_or_else(|| {
-                        VerifyError::ParseError("--decision required for approval".into())
-                    })?;
-                    let dec_node = load_and_verify_decision(dec_path, &graph, &artifacts)?;
-                    // The approval's content hash IS the referenced decision hash.
-                    if dec_node.decision_hash != single.content_hash {
-                        return Err(VerifyError::HashBindingError(format!(
-                            "approval references {} but decision hashes to {}",
-                            single.content_hash, dec_node.decision_hash
-                        )));
-                    }
-                    ok_lines.push("approval binding valid".into());
-                    let avid = if artifacts.is_some() { true } else {
-                        warnings.push(Warning::new(
-                            "no-artifacts",
-                            "No --artifacts supplied; artifact availability not asserted.".into(),
-                            String::new(),
-                        ));
-                        false
-                    };
-                    Ok((None, Some(dec_node.decision_hash.clone()), None, avid))
-                }
-                Kind::Endorsement => {
-                    // Endorsement: resolve the referenced frame hash against
-                    // the supplied frames (--parent/--decision already
-                    // rejected up front as inapplicable).
-                    let frame = graph.frames.get(&single.content_hash).ok_or_else(|| {
-                        VerifyError::FrameBindingError(format!(
-                            "missing frame {}",
-                            single.content_hash
-                        ))
-                    })?;
-                    // Frame was independently fully verified at index time;
-                    // re-bind the hash explicitly.
-                    let recomputed = crate::frame::frame_hash(&frame.predicate_value)?;
-                    if recomputed != single.content_hash {
-                        return Err(VerifyError::FrameBindingError(
-                            "frame hash mismatch".into(),
-                        ));
-                    }
-                    ok_lines.push("Frame binding valid".into());
-                    if let Some(art) = &artifacts {
-                        let mut used = HashSet::new();
-                        for d in frame.digests.iter() {
-                            if !art.contains_key(d) {
-                                return Err(VerifyError::EvidenceError(format!(
-                                    "missing artifact {d}"
-                                )));
-                            }
-                            used.insert(d.clone());
-                        }
-                        let unref = art.len().saturating_sub(
-                            art.keys().filter(|k| used.contains(*k)).count(),
-                        );
-                        if unref > 0 {
-                            warnings.push(Warning::new(
-                                "unreferenced-artifacts",
-                                format!(
-                                    "Artifact directory contains {unref} unreferenced files; ignored."
-                                ),
-                                String::new(),
-                            ));
-                        }
-                        Ok((Some(frame.frame_hash.clone()), None, None, true))
-                    } else {
-                        warnings.push(Warning::new(
-                            "no-artifacts",
-                            "No --artifacts supplied; artifact availability not asserted.".into(),
-                            String::new(),
-                        ));
-                        Ok((Some(frame.frame_hash.clone()), None, None, false))
-                    }
-                }
-                Kind::Counterfactual => {
-                    // Counterfactual: bind the referenced decision (fully
-                    // verified with its graph), then premise closure and
-                    // result resolution. Never touches accounting.
-                    let dec_path = opts.decision_path_for_approval.as_ref().ok_or_else(|| {
-                        VerifyError::ParseError("--decision required for counterfactual".into())
-                    })?;
-                    let dec_node = load_and_verify_decision(dec_path, &graph, &artifacts)?;
-                    if dec_node.decision_hash != single.content_hash {
-                        return Err(VerifyError::HashBindingError(format!(
-                            "counterfactual references {} but decision hashes to {}",
-                            single.content_hash, dec_node.decision_hash
-                        )));
-                    }
-                    let cp = counterfactual_predicate_of(display)?;
-                    let frame = graph.frames.get(&dec_node.frame_hash).ok_or_else(|| {
-                        VerifyError::FrameBindingError(format!(
-                            "missing frame {}",
-                            dec_node.frame_hash
-                        ))
-                    })?;
-                    if !frame.predicate.candidate_set.contains(&cp.premise.candidate) {
-                        return Err(VerifyError::CandidateAccountingError(format!(
-                            "premise candidate not in frame: {}",
-                            cp.premise.candidate
-                        )));
-                    }
-                    ok_lines.push("counterfactual binding valid".into());
-                    if let Some(art) = &artifacts {
-                        if !art.contains_key(&cp.result) {
-                            return Err(VerifyError::EvidenceError(format!(
-                                "missing artifact {}",
-                                cp.result
-                            )));
-                        }
-                        Ok((None, Some(dec_node.decision_hash.clone()), None, true))
-                    } else {
-                        warnings.push(Warning::new(
-                            "no-artifacts",
-                            "No --artifacts supplied; artifact availability not asserted.".into(),
-                            String::new(),
-                        ));
-                        Ok((None, Some(dec_node.decision_hash.clone()), None, false))
-                    }
-                }
-                Kind::Redaction => {
-                    // Redaction: bind the referenced decision (fully verified
-                    // with its graph). Concealed digests are opaque by design;
-                    // nothing further is checkable at this layer.
-                    let dec_path = opts.decision_path_for_approval.as_ref().ok_or_else(|| {
-                        VerifyError::ParseError("--decision required for redaction".into())
-                    })?;
-                    let dec_node = load_and_verify_decision(dec_path, &graph, &artifacts)?;
-                    if dec_node.decision_hash != single.content_hash {
-                        return Err(VerifyError::HashBindingError(format!(
-                            "redaction references {} but decision hashes to {}",
-                            single.content_hash, dec_node.decision_hash
-                        )));
-                    }
-                    ok_lines.push("redaction binding valid".into());
-                    if artifacts.is_some() {
-                        Ok((None, Some(dec_node.decision_hash.clone()), None, true))
-                    } else {
-                        warnings.push(Warning::new(
-                            "no-artifacts",
-                            "No --artifacts supplied; artifact availability not asserted.".into(),
-                            String::new(),
-                        ));
-                        Ok((None, Some(dec_node.decision_hash.clone()), None, false))
-                    }
-                }
-                Kind::Witness => {
-                    // Witness: recompute log-id, root, and size from the
-                    // supplied log and compare all three. No graph involved.
-                    let log_path = opts.transparency_log.as_ref().ok_or_else(|| {
-                        VerifyError::ParseError("--log required for witness".into())
-                    })?;
-                    let entries = crate::transparency::read_log(log_path)?;
-                    if entries.is_empty() {
-                        return Err(VerifyError::ParseError("log is empty".into()));
-                    }
-                    // Re-parse this attestation's predicate (already
-                    // structurally verified above).
-                    let wp = witness_predicate_of(display)?;
-                    let log_id = crate::transparency::log_id(&entries)?;
-                    if crate::transparency::decode_root(&wp.log_id).ok().as_ref() != Some(&log_id) {
-                        return Err(VerifyError::HashBindingError(format!(
-                            "witness log-id does not match log {}",
-                            log_path.display()
-                        )));
-                    }
-                    let mut leaves = Vec::with_capacity(entries.len());
-                    for e in &entries {
-                        leaves.push(crate::transparency::leaf_hash(e)?);
-                    }
-                    let root = crate::transparency::tree_root(&leaves).expect("non-empty log");
-                    if crate::transparency::decode_root(&wp.root).ok().as_ref() != Some(&root) {
-                        return Err(VerifyError::HashBindingError(
-                            "witness root does not match recomputed log root".into(),
-                        ));
-                    }
-                    if entries.len() as u64 != wp.tree_size {
-                        return Err(VerifyError::HashBindingError(format!(
-                            "witness size {} does not match log size {}",
-                            wp.tree_size,
-                            entries.len()
-                        )));
-                    }
-                    ok_lines.push("witness binding valid".into());
-                    Ok((None, None, None, false))
+                    Ok((
+                        Some(root.frame_hash.clone()),
+                        Some(root.decision_hash.clone()),
+                        Some(counts),
+                        true,
+                    ))
+                } else {
+                    warnings.push(Warning::new(
+                        "no-artifacts",
+                        "No --artifacts supplied; artifact availability not asserted.".into(),
+                        String::new(),
+                    ));
+                    Ok((
+                        Some(root.frame_hash.clone()),
+                        Some(root.decision_hash.clone()),
+                        Some(counts),
+                        false,
+                    ))
                 }
             }
-        })();
+            Kind::Approval => {
+                // Approval: load + verify referenced decision, compare hash.
+                let dec_path = opts.decision_path_for_approval.as_ref().ok_or_else(|| {
+                    VerifyError::ParseError("--decision required for approval".into())
+                })?;
+                let dec_node = load_and_verify_decision(dec_path, &graph, &artifacts)?;
+                // The approval's content hash IS the referenced decision hash.
+                if dec_node.decision_hash != single.content_hash {
+                    return Err(VerifyError::HashBindingError(format!(
+                        "approval references {} but decision hashes to {}",
+                        single.content_hash, dec_node.decision_hash
+                    )));
+                }
+                ok_lines.push("approval binding valid".into());
+                let avid = if artifacts.is_some() {
+                    true
+                } else {
+                    warnings.push(Warning::new(
+                        "no-artifacts",
+                        "No --artifacts supplied; artifact availability not asserted.".into(),
+                        String::new(),
+                    ));
+                    false
+                };
+                Ok((None, Some(dec_node.decision_hash.clone()), None, avid))
+            }
+            Kind::Endorsement => {
+                // Endorsement: resolve the referenced frame hash against
+                // the supplied frames (--parent/--decision already
+                // rejected up front as inapplicable).
+                let frame = graph.frames.get(&single.content_hash).ok_or_else(|| {
+                    VerifyError::FrameBindingError(format!("missing frame {}", single.content_hash))
+                })?;
+                // Frame was independently fully verified at index time;
+                // re-bind the hash explicitly.
+                let recomputed = crate::frame::frame_hash(&frame.predicate_value)?;
+                if recomputed != single.content_hash {
+                    return Err(VerifyError::FrameBindingError("frame hash mismatch".into()));
+                }
+                ok_lines.push("Frame binding valid".into());
+                if let Some(art) = &artifacts {
+                    let mut used = HashSet::new();
+                    for d in frame.digests.iter() {
+                        if !art.contains_key(d) {
+                            return Err(VerifyError::EvidenceError(format!(
+                                "missing artifact {d}"
+                            )));
+                        }
+                        used.insert(d.clone());
+                    }
+                    let unref = art
+                        .len()
+                        .saturating_sub(art.keys().filter(|k| used.contains(*k)).count());
+                    if unref > 0 {
+                        warnings.push(Warning::new(
+                            "unreferenced-artifacts",
+                            format!(
+                                "Artifact directory contains {unref} unreferenced files; ignored."
+                            ),
+                            String::new(),
+                        ));
+                    }
+                    Ok((Some(frame.frame_hash.clone()), None, None, true))
+                } else {
+                    warnings.push(Warning::new(
+                        "no-artifacts",
+                        "No --artifacts supplied; artifact availability not asserted.".into(),
+                        String::new(),
+                    ));
+                    Ok((Some(frame.frame_hash.clone()), None, None, false))
+                }
+            }
+            Kind::Counterfactual => {
+                // Counterfactual: bind the referenced decision (fully
+                // verified with its graph), then premise closure and
+                // result resolution. Never touches accounting.
+                let dec_path = opts.decision_path_for_approval.as_ref().ok_or_else(|| {
+                    VerifyError::ParseError("--decision required for counterfactual".into())
+                })?;
+                let dec_node = load_and_verify_decision(dec_path, &graph, &artifacts)?;
+                if dec_node.decision_hash != single.content_hash {
+                    return Err(VerifyError::HashBindingError(format!(
+                        "counterfactual references {} but decision hashes to {}",
+                        single.content_hash, dec_node.decision_hash
+                    )));
+                }
+                let cp = counterfactual_predicate_of(display)?;
+                let frame = graph.frames.get(&dec_node.frame_hash).ok_or_else(|| {
+                    VerifyError::FrameBindingError(format!("missing frame {}", dec_node.frame_hash))
+                })?;
+                if !frame
+                    .predicate
+                    .candidate_set
+                    .contains(&cp.premise.candidate)
+                {
+                    return Err(VerifyError::CandidateAccountingError(format!(
+                        "premise candidate not in frame: {}",
+                        cp.premise.candidate
+                    )));
+                }
+                ok_lines.push("counterfactual binding valid".into());
+                if let Some(art) = &artifacts {
+                    if !art.contains_key(&cp.result) {
+                        return Err(VerifyError::EvidenceError(format!(
+                            "missing artifact {}",
+                            cp.result
+                        )));
+                    }
+                    Ok((None, Some(dec_node.decision_hash.clone()), None, true))
+                } else {
+                    warnings.push(Warning::new(
+                        "no-artifacts",
+                        "No --artifacts supplied; artifact availability not asserted.".into(),
+                        String::new(),
+                    ));
+                    Ok((None, Some(dec_node.decision_hash.clone()), None, false))
+                }
+            }
+            Kind::Redaction => {
+                // Redaction: bind the referenced decision (fully verified
+                // with its graph). Concealed digests are opaque by design;
+                // nothing further is checkable at this layer.
+                let dec_path = opts.decision_path_for_approval.as_ref().ok_or_else(|| {
+                    VerifyError::ParseError("--decision required for redaction".into())
+                })?;
+                let dec_node = load_and_verify_decision(dec_path, &graph, &artifacts)?;
+                if dec_node.decision_hash != single.content_hash {
+                    return Err(VerifyError::HashBindingError(format!(
+                        "redaction references {} but decision hashes to {}",
+                        single.content_hash, dec_node.decision_hash
+                    )));
+                }
+                ok_lines.push("redaction binding valid".into());
+                if artifacts.is_some() {
+                    Ok((None, Some(dec_node.decision_hash.clone()), None, true))
+                } else {
+                    warnings.push(Warning::new(
+                        "no-artifacts",
+                        "No --artifacts supplied; artifact availability not asserted.".into(),
+                        String::new(),
+                    ));
+                    Ok((None, Some(dec_node.decision_hash.clone()), None, false))
+                }
+            }
+            Kind::Witness => {
+                // Witness: recompute log-id, root, and size from the
+                // supplied log and compare all three. No graph involved.
+                let log_path = opts
+                    .transparency_log
+                    .as_ref()
+                    .ok_or_else(|| VerifyError::ParseError("--log required for witness".into()))?;
+                let entries = crate::transparency::read_log(log_path)?;
+                if entries.is_empty() {
+                    return Err(VerifyError::ParseError("log is empty".into()));
+                }
+                // Re-parse this attestation's predicate (already
+                // structurally verified above).
+                let wp = witness_predicate_of(display)?;
+                let log_id = crate::transparency::log_id(&entries)?;
+                if crate::transparency::decode_root(&wp.log_id).ok().as_ref() != Some(&log_id) {
+                    return Err(VerifyError::HashBindingError(format!(
+                        "witness log-id does not match log {}",
+                        log_path.display()
+                    )));
+                }
+                let mut leaves = Vec::with_capacity(entries.len());
+                for e in &entries {
+                    leaves.push(crate::transparency::leaf_hash(e)?);
+                }
+                let root = crate::transparency::tree_root(&leaves).expect("non-empty log");
+                if crate::transparency::decode_root(&wp.root).ok().as_ref() != Some(&root) {
+                    return Err(VerifyError::HashBindingError(
+                        "witness root does not match recomputed log root".into(),
+                    ));
+                }
+                if entries.len() as u64 != wp.tree_size {
+                    return Err(VerifyError::HashBindingError(format!(
+                        "witness size {} does not match log size {}",
+                        wp.tree_size,
+                        entries.len()
+                    )));
+                }
+                ok_lines.push("witness binding valid".into());
+                Ok((None, None, None, false))
+            }
+        }
+    })();
 
     match result {
         Ok((frame_hash, decision_hash, counts, artifacts_verified)) => Ok(Report {
@@ -917,7 +971,7 @@ pub fn verify_envelope_bytes(
             let rep = Report {
                 valid: false,
                 kind: opts.kind,
-                predicate_type: single.predicate_type.clone().into(),
+                predicate_type: single.predicate_type.clone(),
                 predicate_hash: single.content_hash.clone(),
                 actor_id: single.actor_id.clone(),
                 actor_type: single.actor_type.clone(),

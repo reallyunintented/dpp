@@ -1,0 +1,43 @@
+.ie \n(.g .ds Aq \(aq
+.el .ds Aq '
+.TH dpp-disclose 1  "dpp reference implementation" "DPP Manual"
+.SH NAME
+dpp\-disclose \- Build a disclosure package from a redaction attestation + salts
+.SH SYNOPSIS
+\fBdpp disclose\fR [\fB\-\-redaction\fR] [\fB\-\-salts\fR] [\fB\-\-decision\fR] [\fB\-\-linked\fR] [\fB\-\-linked\-salts\fR] [\fB\-\-linked\-decision\fR] [\fB\-\-reveal\fR] [\fB\-\-prove\-open\fR] [\fB\-\-dleq\fR] [\fB\-\-output\fR] [\fB\-h\fR|\fB\-\-help\fR] 
+.SH DESCRIPTION
+Build a disclosure package from a redaction attestation + salts
+.SH OPTIONS
+.TP
+\fB\-\-redaction\fR=\fIREDACTION\fR
+Redaction attestation envelope
+.TP
+\fB\-\-salts\fR=\fISALTS\fR
+Holder salts file(s); first is the redaction\*(Aqs own
+.TP
+\fB\-\-decision\fR=\fIDECISION\fR
+Decision file carrying the concealed values (own side)
+.TP
+\fB\-\-linked\fR=\fILINKED\fR
+Linked redaction envelopes for cross\-attestation proofs
+.TP
+\fB\-\-linked\-salts\fR=\fIlinked\-salts\fR
+Salts files for linked redactions (positional with \-\-linked)
+.TP
+\fB\-\-linked\-decision\fR=\fIlinked\-decision\fR
+Decision files for linked redactions (positional with \-\-linked)
+.TP
+\fB\-\-reveal\fR=\fIREVEAL\fR
+Fields to reveal (repeatable)
+.TP
+\fB\-\-prove\-open\fR=\fIprove\-open\fR
+Opening proofs for concealed fields (repeatable)
+.TP
+\fB\-\-dleq\fR=\fIDLEQ\fR
+Equality proofs `A=B`; each side `field` (own) or `dh/field` (linked)
+.TP
+\fB\-\-output\fR=\fIOUTPUT\fR
+Output package path
+.TP
+\fB\-h\fR, \fB\-\-help\fR
+Print help

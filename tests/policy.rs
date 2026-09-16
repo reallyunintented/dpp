@@ -70,7 +70,12 @@ fn kit() -> Kit {
     .unwrap();
     let dec = dir.path().join("decision.dpp.json");
     std::fs::write(&dec, &denv).unwrap();
-    Kit { dir, art, frame, dec }
+    Kit {
+        dir,
+        art,
+        frame,
+        dec,
+    }
 }
 
 fn write_policy(dir: &Path, name: &str, body: &str) -> PathBuf {
@@ -103,7 +108,12 @@ fn empty_policy_passes_exit_0() {
     let k = kit();
     let p = write_policy(k.dir.path(), "p.json", LENIENT);
     let out = policy_cmd(&k, &p, &[]).output().unwrap();
-    assert_eq!(out.status.code(), Some(0), "stderr: {}", String::from_utf8_lossy(&out.stderr));
+    assert_eq!(
+        out.status.code(),
+        Some(0),
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
 }
 
 #[test]
@@ -167,7 +177,10 @@ fn approval_file(k: &Kit, seed: u8, actor_type: &str, result: &str) -> PathBuf {
     let dh = dpp::decision::decision_hash(&stmt["predicate"]).unwrap();
     let akey = key(seed);
     let aenv = build_approval(&akey, &dh, result, None, actor_type, 1760000002).unwrap();
-    let p = k.dir.path().join(format!("appr-{seed}-{actor_type}-{result}.dpp.json"));
+    let p = k
+        .dir
+        .path()
+        .join(format!("appr-{seed}-{actor_type}-{result}.dpp.json"));
     std::fs::write(&p, &aenv).unwrap();
     p
 }
@@ -184,7 +197,12 @@ fn human_approval_satisfies_exit_0() {
     let mut c = policy_cmd(&k, &p, &[]);
     c.arg("--approval").arg(&a);
     let out = c.output().unwrap();
-    assert_eq!(out.status.code(), Some(0), "stderr: {}", String::from_utf8_lossy(&out.stderr));
+    assert_eq!(
+        out.status.code(),
+        Some(0),
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
 }
 
 #[test]
@@ -261,7 +279,10 @@ fn missing_args_exit_2() {
     let k = kit();
     let p = write_policy(k.dir.path(), "p.json", LENIENT);
     let mut c = Command::new(bin());
-    c.args(["policy", "--frame"]).arg(&k.frame).args(["--policy"]).arg(&p);
+    c.args(["policy", "--frame"])
+        .arg(&k.frame)
+        .args(["--policy"])
+        .arg(&p);
     assert_eq!(c.output().unwrap().status.code(), Some(2));
 }
 

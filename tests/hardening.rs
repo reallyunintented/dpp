@@ -38,8 +38,7 @@ fn report_shape_matches_published_schema() {
     // Every field the published schema requires must always be rendered,
     // including for frame/approval reports (which omit counts/frame_hash).
     let schema: serde_json::Value =
-        serde_json::from_slice(&std::fs::read("schema/verification-report.json").unwrap())
-            .unwrap();
+        serde_json::from_slice(&std::fs::read("schema/verification-report.json").unwrap()).unwrap();
     let required: Vec<String> = schema["required"]
         .as_array()
         .unwrap()
@@ -92,7 +91,9 @@ fn report_shape_matches_published_schema() {
 
 #[test]
 fn too_many_supplied_attestations_refused() {
-    let paths: Vec<PathBuf> = (0..101).map(|i| PathBuf::from(format!("f{i}.json"))).collect();
+    let paths: Vec<PathBuf> = (0..101)
+        .map(|i| PathBuf::from(format!("f{i}.json")))
+        .collect();
     let r = dpp::graph::index_supplied(&paths, &[], &|_| {
         panic!("must refuse before verifying");
     });

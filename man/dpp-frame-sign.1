@@ -1,0 +1,25 @@
+.ie \n(.g .ds Aq \(aq
+.el .ds Aq '
+.TH dpp-frame-sign 1  "dpp reference implementation" "DPP Manual"
+.SH NAME
+dpp\-frame\-sign \- Sign a proposed Frame manifest as the named authority
+.SH SYNOPSIS
+\fBdpp frame\-sign\fR [\fB\-\-manifest\fR] [\fB\-\-key\fR] [\fB\-\-artifacts\fR] [\fB\-\-output\fR] [\fB\-h\fR|\fB\-\-help\fR] 
+.SH DESCRIPTION
+Sign a proposed Frame manifest as the named authority
+.SH OPTIONS
+.TP
+\fB\-\-manifest\fR=\fIMANIFEST\fR
+Manifest file to sign
+.TP
+\fB\-\-key\fR=\fIKEY\fR
+Signing key; must derive to the manifest\*(Aqs authority DID
+.TP
+\fB\-\-artifacts\fR=\fIARTIFACTS\fR
+Artifact directory for closed re\-hash comparison (optional)
+.TP
+\fB\-\-output\fR=\fIOUTPUT\fR
+Output envelope path
+.TP
+\fB\-h\fR, \fB\-\-help\fR
+Print help

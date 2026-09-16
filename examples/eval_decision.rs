@@ -26,10 +26,8 @@ fn fail(m: &str) -> ExitCode {
 fn main() -> ExitCode {
     let argv: Vec<String> = std::env::args().skip(1).collect();
     let get = |flag: &str| -> Option<String> {
-        argv.windows(2)
-            .find(|w| w[0] == flag)
-            .map(|w| w[1].clone())
-    };    // Repeatable ordered scope parse (subset of the sign grammar).
+        argv.windows(2).find(|w| w[0] == flag).map(|w| w[1].clone())
+    }; // Repeatable ordered scope parse (subset of the sign grammar).
     let mut rejections: Vec<RejectionInput> = vec![];
     let mut unresolved: Vec<UnresolvedInput> = vec![];
     let mut evals: Vec<EvaluationInput> = vec![];

@@ -80,7 +80,9 @@ impl CounterfactualPredicate {
             }
         }
         if p.timestamp < 0 {
-            return Err(VerifyError::SchemaError("timestamp must be non-negative".into()));
+            return Err(VerifyError::SchemaError(
+                "timestamp must be non-negative".into(),
+            ));
         }
         // Nested objects carry exactly their specified fields.
         if let Some(Value::Object(ao)) = obj.get("counterfactual_actor").cloned() {

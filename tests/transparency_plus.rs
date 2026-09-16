@@ -73,7 +73,12 @@ fn consistency_roundtrip() {
         .arg(&proof)
         .output()
         .unwrap();
-    assert_eq!(out.status.code(), Some(0), "stderr: {}", String::from_utf8_lossy(&out.stderr));
+    assert_eq!(
+        out.status.code(),
+        Some(0),
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
     let out = Command::new(bin())
         .args(["transparency", "consistency", "--log"])
         .arg(tlog(dir.path()))
@@ -81,7 +86,12 @@ fn consistency_roundtrip() {
         .arg(&proof)
         .output()
         .unwrap();
-    assert_eq!(out.status.code(), Some(0), "stderr: {}", String::from_utf8_lossy(&out.stderr));
+    assert_eq!(
+        out.status.code(),
+        Some(0),
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
 }
 
 #[test]
@@ -132,10 +142,7 @@ fn consistency_usage_errors() {
     let dir = tempfile::tempdir().unwrap();
     anchor(&dir, 0xA1, 100);
     // old-size 0 and oversized old-size.
-    for extra in [
-        vec!["--old-size", "0"],
-        vec!["--old-size", "99"],
-    ] {
+    for extra in [vec!["--old-size", "0"], vec!["--old-size", "99"]] {
         let out = Command::new(bin())
             .args(["transparency", "consistency", "--log"])
             .arg(tlog(dir.path()))
@@ -162,8 +169,12 @@ fn witness_roundtrip_and_stale_rejected() {
     anchor(&dir, 0xA1, 100);
     anchor(&dir, 0xB2, 101);
     let wkey = dir.path().join("w.key");
-    dpp::sign::write_key_file(&wkey, &dpp::sign::generate_key(Some(&"aa".repeat(32))).unwrap(), false)
-        .unwrap();
+    dpp::sign::write_key_file(
+        &wkey,
+        &dpp::sign::generate_key(Some(&"aa".repeat(32))).unwrap(),
+        false,
+    )
+    .unwrap();
     let w = dir.path().join("w.dpp.json");
     let out = Command::new(bin())
         .args(["witness-cosign", "--log"])
@@ -174,7 +185,12 @@ fn witness_roundtrip_and_stale_rejected() {
         .arg(&w)
         .output()
         .unwrap();
-    assert_eq!(out.status.code(), Some(0), "stderr: {}", String::from_utf8_lossy(&out.stderr));
+    assert_eq!(
+        out.status.code(),
+        Some(0),
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
     let out = Command::new(bin())
         .args(["verify"])
         .arg(&w)
@@ -182,7 +198,12 @@ fn witness_roundtrip_and_stale_rejected() {
         .arg(tlog(dir.path()))
         .output()
         .unwrap();
-    assert_eq!(out.status.code(), Some(0), "stderr: {}", String::from_utf8_lossy(&out.stderr));
+    assert_eq!(
+        out.status.code(),
+        Some(0),
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
     // Append: the witness is now stale.
     anchor(&dir, 0xC3, 102);
     let out = Command::new(bin())
@@ -204,8 +225,12 @@ fn witness_cross_log_replay_rejected() {
     anchor(&d2, 0xFF, 1);
     anchor(&d2, 0xA1, 100);
     let wkey = d1.path().join("w.key");
-    dpp::sign::write_key_file(&wkey, &dpp::sign::generate_key(Some(&"ab".repeat(32))).unwrap(), false)
-        .unwrap();
+    dpp::sign::write_key_file(
+        &wkey,
+        &dpp::sign::generate_key(Some(&"ab".repeat(32))).unwrap(),
+        false,
+    )
+    .unwrap();
     let w = d1.path().join("w.dpp.json");
     assert!(Command::new(bin())
         .args(["witness-cosign", "--log"])
@@ -233,8 +258,12 @@ fn witness_requires_log() {
     let dir = tempfile::tempdir().unwrap();
     anchor(&dir, 0xA1, 100);
     let wkey = dir.path().join("w.key");
-    dpp::sign::write_key_file(&wkey, &dpp::sign::generate_key(Some(&"ac".repeat(32))).unwrap(), false)
-        .unwrap();
+    dpp::sign::write_key_file(
+        &wkey,
+        &dpp::sign::generate_key(Some(&"ac".repeat(32))).unwrap(),
+        false,
+    )
+    .unwrap();
     let w = dir.path().join("w.dpp.json");
     assert!(Command::new(bin())
         .args(["witness-cosign", "--log"])
@@ -259,20 +288,41 @@ fn policy_kit(dir: &tempfile::TempDir) -> (PathBuf, PathBuf, PathBuf, String) {
     // Frame {P1,P2} + parent (select P2) + root (select P1, parent).
     let art = dir.path().join("art");
     std::fs::create_dir(&art).unwrap();
-    for (n, c) in [("policy.md", b"p".as_slice()), ("P1.diff", b"one".as_slice()), ("P2.diff", b"two".as_slice())] {
+    for (n, c) in [
+        ("policy.md", b"p".as_slice()),
+        ("P1.diff", b"one".as_slice()),
+        ("P2.diff", b"two".as_slice()),
+    ] {
         std::fs::write(art.join(n), c).unwrap();
     }
     let a = |n: &str| art.join(n);
     let fkey = dpp::sign::generate_key(Some(&"f1".repeat(32))).unwrap();
-    let (fenv, fh) = dpp::sign::build_frame(&fkey, &a("policy.md"), &[], &[a("P1.diff"), a("P2.diff")], "system", 1).unwrap();
+    let (fenv, fh) = dpp::sign::build_frame(
+        &fkey,
+        &a("policy.md"),
+        &[],
+        &[a("P1.diff"), a("P2.diff")],
+        "system",
+        1,
+    )
+    .unwrap();
     let frame = dir.path().join("frame.dpp.json");
     std::fs::write(&frame, &fenv).unwrap();
     let cands = dpp::sign::frame_candidates_of(&frame).unwrap();
     let mk = |kk: &ed25519_dalek::SigningKey, sel: &str, rej: &str, parents: &[String]| {
         dpp::sign::build_decision(
-            kk, &fh, &cands, &a(sel),
-            &[dpp::sign::RejectionInput { candidate_path: a(rej), reason: "r".into(), evidence_paths: vec![] }],
-            &[], parents, "ai",
+            kk,
+            &fh,
+            &cands,
+            &a(sel),
+            &[dpp::sign::RejectionInput {
+                candidate_path: a(rej),
+                reason: "r".into(),
+                evidence_paths: vec![],
+            }],
+            &[],
+            parents,
+            "ai",
         )
         .unwrap()
     };
@@ -281,7 +331,7 @@ fn policy_kit(dir: &tempfile::TempDir) -> (PathBuf, PathBuf, PathBuf, String) {
     let parent = dir.path().join("parent.dpp.json");
     std::fs::write(&parent, &pe).unwrap();
     let rkey = dpp::sign::generate_key(Some(&"f3".repeat(32))).unwrap();
-    let (re, rh) = mk(&rkey, "P1.diff", "P2.diff", &[ph.clone()]);
+    let (re, rh) = mk(&rkey, "P1.diff", "P2.diff", std::slice::from_ref(&ph));
     let root = dir.path().join("root.dpp.json");
     std::fs::write(&root, &re).unwrap();
     (frame, parent, root, format!("{rh} {fh} {ph}"))
@@ -310,14 +360,24 @@ fn inclusion_whole_graph_pass_and_fail() {
         let stmt: serde_json::Value =
             serde_json::from_slice(&B64.decode(env["payload"].as_str().unwrap()).unwrap()).unwrap();
         let dh = dpp::decision::decision_hash(&stmt["predicate"]).unwrap();
-        let fh = stmt["predicate"]["frame_hash"].as_str().unwrap().to_string();
-        let ph = stmt["predicate"]["parent_decisions"][0].as_str().unwrap().to_string();
+        let fh = stmt["predicate"]["frame_hash"]
+            .as_str()
+            .unwrap()
+            .to_string();
+        let ph = stmt["predicate"]["parent_decisions"][0]
+            .as_str()
+            .unwrap()
+            .to_string();
         (dh, fh, ph)
     };
     anchor_hash(&log, &hashes.0);
     anchor_hash(&log, &hashes.1);
     let policy = dir.path().join("p.json");
-    std::fs::write(&policy, r#"{"policy_version":"dpp-policy/1.3","require_transparency_inclusion":true}"#).unwrap();
+    std::fs::write(
+        &policy,
+        r#"{"policy_version":"dpp-policy/1.3","require_transparency_inclusion":true}"#,
+    )
+    .unwrap();
     let mut cmd = Command::new(bin());
     cmd.args(["policy", "--decision"])
         .arg(&root)
@@ -338,8 +398,7 @@ fn inclusion_whole_graph_pass_and_fail() {
     // Anchor parent -> pass.
     anchor_hash(&log, &hashes.2);
     let mut cmd2 = Command::new(bin());
-    cmd2
-        .args(["policy", "--decision"])
+    cmd2.args(["policy", "--decision"])
         .arg(&root)
         .args(["--frame"])
         .arg(&frame)
@@ -352,7 +411,12 @@ fn inclusion_whole_graph_pass_and_fail() {
         .args(["--transparency-log"])
         .arg(&log);
     let out = cmd2.output().unwrap();
-    assert_eq!(out.status.code(), Some(0), "stderr: {}", String::from_utf8_lossy(&out.stderr));
+    assert_eq!(
+        out.status.code(),
+        Some(0),
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
 }
 
 #[test]
@@ -360,7 +424,11 @@ fn inclusion_missing_log_is_violation_not_usage() {
     let dir = tempfile::tempdir().unwrap();
     let (frame, parent, root, _) = policy_kit(&dir);
     let policy = dir.path().join("p.json");
-    std::fs::write(&policy, r#"{"policy_version":"dpp-policy/1.3","require_transparency_inclusion":true}"#).unwrap();
+    std::fs::write(
+        &policy,
+        r#"{"policy_version":"dpp-policy/1.3","require_transparency_inclusion":true}"#,
+    )
+    .unwrap();
     let mut cmd = Command::new(bin());
     cmd.args(["policy", "--decision"])
         .arg(&root)
@@ -382,7 +450,11 @@ fn inclusion_rule_gated_on_13() {
     let dir = tempfile::tempdir().unwrap();
     let (frame, parent, root, _) = policy_kit(&dir);
     let policy = dir.path().join("p.json");
-    std::fs::write(&policy, r#"{"policy_version":"dpp-policy/1.2","require_transparency_inclusion":true}"#).unwrap();
+    std::fs::write(
+        &policy,
+        r#"{"policy_version":"dpp-policy/1.2","require_transparency_inclusion":true}"#,
+    )
+    .unwrap();
     let mut cmd = Command::new(bin());
     cmd.args(["policy", "--decision"])
         .arg(&root)
@@ -404,11 +476,22 @@ fn golden_consistency_and_witness() {
     let out = Command::new(bin())
         .args(["transparency", "consistency", "--log"])
         .arg(log)
-        .args(["--old-root", "sha256:485e1ff3746c4966a70a0775e6cdbece6426a142481a9731a4836ebe8c3871f7", "--old-size", "2", "--proof"])
+        .args([
+            "--old-root",
+            "sha256:485e1ff3746c4966a70a0775e6cdbece6426a142481a9731a4836ebe8c3871f7",
+            "--old-size",
+            "2",
+            "--proof",
+        ])
         .arg("fixtures/transparency/consistency.json")
         .output()
         .unwrap();
-    assert_eq!(out.status.code(), Some(0), "stderr: {}", String::from_utf8_lossy(&out.stderr));
+    assert_eq!(
+        out.status.code(),
+        Some(0),
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
     // Golden witness verifies with golden output.
     let out = Command::new(bin())
         .args(["verify"])

@@ -62,9 +62,9 @@ impl Violation {
 /// no nulls, no unknown fields. Trust fields (§46.5) require ≥1.1, quorum
 /// fields (§46.6) require 1.2, transparency inclusion (§46.7) requires 1.3.
 pub fn parse_policy(value: &Value) -> Result<Policy, VerifyError> {
-    let obj = value.as_object().ok_or_else(|| {
-        VerifyError::ParseError("policy document must be an object".into())
-    })?;
+    let obj = value
+        .as_object()
+        .ok_or_else(|| VerifyError::ParseError("policy document must be an object".into()))?;
     for k in obj.keys() {
         if !matches!(
             k.as_str(),
@@ -81,7 +81,9 @@ pub fn parse_policy(value: &Value) -> Result<Policy, VerifyError> {
                 | "endorsement_quorum"
                 | "require_transparency_inclusion"
         ) {
-            return Err(VerifyError::ParseError(format!("unknown policy field: {k}")));
+            return Err(VerifyError::ParseError(format!(
+                "unknown policy field: {k}"
+            )));
         }
     }
     let version = obj
@@ -188,9 +190,8 @@ pub fn parse_policy(value: &Value) -> Result<Policy, VerifyError> {
                 let s = d.as_str().ok_or_else(|| {
                     VerifyError::ParseError("authorized_endorsers entries must be strings".into())
                 })?;
-                crate::identity::check_did_key_wellformed(s).map_err(|_| {
-                    VerifyError::ParseError(format!("not a did:key: {s}"))
-                })?;
+                crate::identity::check_did_key_wellformed(s)
+                    .map_err(|_| VerifyError::ParseError(format!("not a did:key: {s}")))?;
                 dids.push(s.to_string());
             }
             rule.authorized_endorsers = Some(dids);
@@ -198,9 +199,18 @@ pub fn parse_policy(value: &Value) -> Result<Policy, VerifyError> {
         policy.endorsement_quorum = Some(rule);
     }
     for (key, field) in [
-        ("authorized_frame_authorities", &mut policy.authorized_frame_authorities),
-        ("authorized_decision_actors", &mut policy.authorized_decision_actors),
-        ("authorized_parent_actors", &mut policy.authorized_parent_actors),
+        (
+            "authorized_frame_authorities",
+            &mut policy.authorized_frame_authorities,
+        ),
+        (
+            "authorized_decision_actors",
+            &mut policy.authorized_decision_actors,
+        ),
+        (
+            "authorized_parent_actors",
+            &mut policy.authorized_parent_actors,
+        ),
     ] {
         if let Some(v) = obj.get(key) {
             let arr = v.as_array().ok_or_else(|| {
@@ -228,13 +238,17 @@ pub fn parse_policy(value: &Value) -> Result<Policy, VerifyError> {
         })?;
         for (role, members) in ro {
             if role.is_empty() {
-                return Err(VerifyError::ParseError("role names must be non-empty".into()));
+                return Err(VerifyError::ParseError(
+                    "role names must be non-empty".into(),
+                ));
             }
             let arr = members.as_array().ok_or_else(|| {
                 VerifyError::ParseError(format!("role {role} members must be an array"))
             })?;
             if arr.is_empty() {
-                return Err(VerifyError::ParseError(format!("role {role} must be non-empty")));
+                return Err(VerifyError::ParseError(format!(
+                    "role {role} must be non-empty"
+                )));
             }
             let mut dids = Vec::with_capacity(arr.len());
             for d in arr {
@@ -266,9 +280,9 @@ pub fn parse_policy(value: &Value) -> Result<Policy, VerifyError> {
         }
     }
     if let Some(v) = obj.get("approval_quorum") {
-        let qo = v.as_object().ok_or_else(|| {
-            VerifyError::ParseError("approval_quorum must be an object".into())
-        })?;
+        let qo = v
+            .as_object()
+            .ok_or_else(|| VerifyError::ParseError("approval_quorum must be an object".into()))?;
         for k in qo.keys() {
             if k != "count" && k != "actor_type" {
                 return Err(VerifyError::ParseError(format!(
@@ -302,16 +316,17 @@ pub fn load_policy_file(path: &std::path::Path) -> Result<Policy, VerifyError> {
     let raw = std::fs::read(path)
         .map_err(|e| VerifyError::ParseError(format!("cannot read policy file: {e}")))?;
     if raw.len() > MAX_POLICY_BYTES {
-        return Err(VerifyError::ResourceLimitError("policy file too large".into()));
+        return Err(VerifyError::ResourceLimitError(
+            "policy file too large".into(),
+        ));
     }
     let text = std::str::from_utf8(&raw)
         .map_err(|_| VerifyError::ParseError("policy file is not valid UTF-8".into()))?;
     crate::canonical::check_no_duplicates(text)?;
     let value: Value = serde_json::from_str(text)
         .map_err(|e| VerifyError::ParseError(format!("policy file is not valid JSON: {e}")))?;
-    crate::canonical::reject_non_ijson(&value).map_err(|_| {
-        VerifyError::ParseError("policy document must not contain null".into())
-    })?;
+    crate::canonical::reject_non_ijson(&value)
+        .map_err(|_| VerifyError::ParseError("policy document must not contain null".into()))?;
     parse_policy(&value)
 }
 
@@ -340,7 +355,10 @@ pub fn evaluate(
             if r.supporting_evidence.is_empty() {
                 out.push(Violation::new(
                     "rejection-without-evidence",
-                    format!("rejection of {} carries no supporting evidence", r.candidate),
+                    format!(
+                        "rejection of {} carries no supporting evidence",
+                        r.candidate
+                    ),
                 ));
             }
         }
@@ -380,8 +398,7 @@ mod tests {
             "policy_version": POLICY_VERSION, "zzz": 1
         }))
         .is_err());
-        assert!(parse_policy(&serde_json::json!({"policy_version": "dpp-policy/9.9"}))
-            .is_err());
+        assert!(parse_policy(&serde_json::json!({"policy_version": "dpp-policy/9.9"})).is_err());
         assert!(parse_policy(&serde_json::json!({
             "policy_version": POLICY_VERSION, "max_unresolved": -1
         }))
@@ -422,7 +439,10 @@ pub fn evaluate_trust(policy: &Policy, inputs: &TrustInputs) -> Vec<Violation> {
         if !allowed.iter().any(|d| d == &inputs.frame_authority) {
             out.push(Violation::new(
                 "unauthorized-frame-authority",
-                format!("frame authority {} is not authorized", inputs.frame_authority),
+                format!(
+                    "frame authority {} is not authorized",
+                    inputs.frame_authority
+                ),
             ));
         }
     }

@@ -1,0 +1,25 @@
+.ie \n(.g .ds Aq \(aq
+.el .ds Aq '
+.TH dpp-keygen 1  "dpp reference implementation" "DPP Manual"
+.SH NAME
+dpp\-keygen \- Generate an Ed25519 signing key (PKCS#8 PEM)
+.SH SYNOPSIS
+\fBdpp keygen\fR [\fB\-\-output\fR] [\fB\-\-seed\-hex\fR] [\fB\-\-type\fR] [\fB\-\-encrypt\fR] [\fB\-h\fR|\fB\-\-help\fR] 
+.SH DESCRIPTION
+Generate an Ed25519 signing key (PKCS#8 PEM)
+.SH OPTIONS
+.TP
+\fB\-\-output\fR=\fIOUTPUT\fR
+Output key path (PKCS#8 PEM, owner\-only permissions)
+.TP
+\fB\-\-seed\-hex\fR=\fIseed\-hex\fR
+Deterministic 64\-hex seed (for fixtures); default: random
+.TP
+\fB\-\-type\fR=\fITYPE\fR [default: ed25519]
+Key type; only ed25519 is supported
+.TP
+\fB\-\-encrypt\fR
+Encrypt the PEM with a passphrase (prompted, no echo)
+.TP
+\fB\-h\fR, \fB\-\-help\fR
+Print help

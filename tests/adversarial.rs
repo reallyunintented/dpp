@@ -88,7 +88,8 @@ fn kit() -> Kit {
     .unwrap();
     let dec = dir.path().join("decision.dpp.json");
     std::fs::write(&dec, &denv).unwrap();
-    let aenv = build_approval(&key(0xA3), &dh, "approved", Some("ok"), "human", 1760000001).unwrap();
+    let aenv =
+        build_approval(&key(0xA3), &dh, "approved", Some("ok"), "human", 1760000001).unwrap();
     let appr = dir.path().join("approval.dpp.json");
     std::fs::write(&appr, &aenv).unwrap();
     Kit {
@@ -125,13 +126,22 @@ fn tamper(path: &Path, out: &Path, f: impl Fn(&mut Value)) {
 fn sign_pred(pred_type: &str, pred: &Value, k: &SigningKey) -> (Vec<u8>, String) {
     let (h, subject) = if pred_type == dpp::frame::PREDICATE_TYPE {
         let h = dpp::frame::frame_hash(pred).unwrap();
-        (h.clone(), dpp::projection::expected_frame_subject(&h).unwrap())
+        (
+            h.clone(),
+            dpp::projection::expected_frame_subject(&h).unwrap(),
+        )
     } else if pred_type == dpp::decision::PREDICATE_TYPE {
         let h = dpp::decision::decision_hash(pred).unwrap();
-        (h.clone(), dpp::projection::expected_decision_subject(&h).unwrap())
+        (
+            h.clone(),
+            dpp::projection::expected_decision_subject(&h).unwrap(),
+        )
     } else {
         let h = pred["decision_hash"].as_str().unwrap().to_string();
-        (h.clone(), dpp::projection::expected_decision_subject(&h).unwrap())
+        (
+            h.clone(),
+            dpp::projection::expected_decision_subject(&h).unwrap(),
+        )
     };
     let did = did_for_signing_key(k);
     let stmt = json!({
@@ -191,8 +201,13 @@ fn t01_modify_selected() {
     let k = kit();
     let out = k.dir.path().join("t.dpp.json");
     let p2 = d(&k, "P2.diff");
-    tamper(&k.dec, &out, |s| s["predicate"]["outcome"]["selected"] = json!(p2));
-    assert!(invalid(verify_file(&out, &dec_opts(&k, vec![], Some(k.art.clone())))));
+    tamper(&k.dec, &out, |s| {
+        s["predicate"]["outcome"]["selected"] = json!(p2)
+    });
+    assert!(invalid(verify_file(
+        &out,
+        &dec_opts(&k, vec![], Some(k.art.clone()))
+    )));
 }
 
 #[test]
@@ -202,15 +217,23 @@ fn t02_remove_rejection() {
     tamper(&k.dec, &out, |s| {
         s["predicate"].as_object_mut().unwrap().remove("rejections");
     });
-    assert!(invalid(verify_file(&out, &dec_opts(&k, vec![], Some(k.art.clone())))));
+    assert!(invalid(verify_file(
+        &out,
+        &dec_opts(&k, vec![], Some(k.art.clone()))
+    )));
 }
 
 #[test]
 fn t03_modify_reason() {
     let k = kit();
     let out = k.dir.path().join("t.dpp.json");
-    tamper(&k.dec, &out, |s| s["predicate"]["rejections"][0]["reason"] = json!("changed"));
-    assert!(invalid(verify_file(&out, &dec_opts(&k, vec![], Some(k.art.clone())))));
+    tamper(&k.dec, &out, |s| {
+        s["predicate"]["rejections"][0]["reason"] = json!("changed")
+    });
+    assert!(invalid(verify_file(
+        &out,
+        &dec_opts(&k, vec![], Some(k.art.clone()))
+    )));
 }
 
 #[test]
@@ -230,8 +253,13 @@ fn t05_modify_actor() {
     let k = kit();
     let out = k.dir.path().join("t.dpp.json");
     let other = did_for_signing_key(&key(0xFF));
-    tamper(&k.dec, &out, |s| s["predicate"]["decision_actor"]["id"] = json!(other));
-    assert!(invalid(verify_file(&out, &dec_opts(&k, vec![], Some(k.art.clone())))));
+    tamper(&k.dec, &out, |s| {
+        s["predicate"]["decision_actor"]["id"] = json!(other)
+    });
+    assert!(invalid(verify_file(
+        &out,
+        &dec_opts(&k, vec![], Some(k.art.clone()))
+    )));
 }
 
 #[test]
@@ -241,7 +269,10 @@ fn t06_modify_exec_ctx() {
     tamper(&k.dec, &out, |s| {
         s["predicate"]["execution_context"] = json!({"model_id": "x"});
     });
-    assert!(invalid(verify_file(&out, &dec_opts(&k, vec![], Some(k.art.clone())))));
+    assert!(invalid(verify_file(
+        &out,
+        &dec_opts(&k, vec![], Some(k.art.clone()))
+    )));
 }
 
 #[test]
@@ -251,7 +282,10 @@ fn t07_modify_frame_hash() {
     tamper(&k.dec, &out, |s| {
         s["predicate"]["frame_hash"] = json!("sha256:".to_string() + &"00".repeat(32));
     });
-    assert!(invalid(verify_file(&out, &dec_opts(&k, vec![], Some(k.art.clone())))));
+    assert!(invalid(verify_file(
+        &out,
+        &dec_opts(&k, vec![], Some(k.art.clone()))
+    )));
 }
 
 #[test]
@@ -270,7 +304,10 @@ fn t08_modify_parent_hash() {
             reason: "r".into(),
             evidence_paths: vec![],
         }],
-        &[UnresolvedInput { candidate_path: a("P3.diff"), note: None }],
+        &[UnresolvedInput {
+            candidate_path: a("P3.diff"),
+            note: None,
+        }],
         &[],
         "ai",
     )
@@ -287,7 +324,10 @@ fn t08_modify_parent_hash() {
             reason: "r".into(),
             evidence_paths: vec![],
         }],
-        &[UnresolvedInput { candidate_path: a("P3.diff"), note: None }],
+        &[UnresolvedInput {
+            candidate_path: a("P3.diff"),
+            note: None,
+        }],
         &[ch],
         "ai",
     )
@@ -373,7 +413,10 @@ fn t11_select_out_of_frame() {
         ],
     });
     let p = resign_decision(&k, pred);
-    assert!(invalid(verify_file(&p, &dec_opts(&k, vec![], Some(k.art.clone())))));
+    assert!(invalid(verify_file(
+        &p,
+        &dec_opts(&k, vec![], Some(k.art.clone()))
+    )));
 }
 
 #[test]
@@ -390,7 +433,10 @@ fn t12_reject_out_of_frame() {
         ],
     });
     let p = resign_decision(&k, pred);
-    assert!(invalid(verify_file(&p, &dec_opts(&k, vec![], Some(k.art.clone())))));
+    assert!(invalid(verify_file(
+        &p,
+        &dec_opts(&k, vec![], Some(k.art.clone()))
+    )));
 }
 
 #[test]
@@ -409,7 +455,10 @@ fn t13_evaluate_out_of_frame() {
         ],
     });
     let p = resign_decision(&k, pred);
-    assert!(invalid(verify_file(&p, &dec_opts(&k, vec![], Some(k.art.clone())))));
+    assert!(invalid(verify_file(
+        &p,
+        &dec_opts(&k, vec![], Some(k.art.clone()))
+    )));
 }
 
 // ---------------------------------------------------------------- accounting
@@ -428,7 +477,10 @@ fn t14_candidate_absent_from_all_buckets() {
         "rejections": [{"candidate": d(&k, "P2.diff"), "reason": "r", "supporting_evidence": []}],
     });
     let p = resign_decision(&k, pred);
-    assert!(invalid(verify_file(&p, &dec_opts(&k, vec![], Some(k.art.clone())))));
+    assert!(invalid(verify_file(
+        &p,
+        &dec_opts(&k, vec![], Some(k.art.clone()))
+    )));
 }
 
 #[test]
@@ -442,7 +494,10 @@ fn t15_rejected_plus_unresolved() {
         "unresolved": [{"candidate": d(&k, "P2.diff")}, {"candidate": d(&k, "P3.diff")}],
     });
     let p = resign_decision(&k, pred);
-    assert!(invalid(verify_file(&p, &dec_opts(&k, vec![], Some(k.art.clone())))));
+    assert!(invalid(verify_file(
+        &p,
+        &dec_opts(&k, vec![], Some(k.art.clone()))
+    )));
 }
 
 #[test]
@@ -456,7 +511,10 @@ fn t16_selected_plus_rejected() {
         "unresolved": [{"candidate": d(&k, "P2.diff")}, {"candidate": d(&k, "P3.diff")}],
     });
     let p = resign_decision(&k, pred);
-    assert!(invalid(verify_file(&p, &dec_opts(&k, vec![], Some(k.art.clone())))));
+    assert!(invalid(verify_file(
+        &p,
+        &dec_opts(&k, vec![], Some(k.art.clone()))
+    )));
 }
 
 #[test]
@@ -473,7 +531,10 @@ fn t17_selected_plus_unresolved() {
         ],
     });
     let p = resign_decision(&k, pred);
-    assert!(invalid(verify_file(&p, &dec_opts(&k, vec![], Some(k.art.clone())))));
+    assert!(invalid(verify_file(
+        &p,
+        &dec_opts(&k, vec![], Some(k.art.clone()))
+    )));
 }
 
 #[test]
@@ -504,7 +565,10 @@ fn t18a_duplicate_within_rejected() {
         "unresolved": [{"candidate": d(&k, "P3.diff")}],
     });
     let p = resign_decision(&k, pred);
-    assert!(invalid(verify_file(&p, &dec_opts(&k, vec![], Some(k.art.clone())))));
+    assert!(invalid(verify_file(
+        &p,
+        &dec_opts(&k, vec![], Some(k.art.clone()))
+    )));
 }
 
 #[test]
@@ -518,7 +582,10 @@ fn t18b_duplicate_within_unresolved() {
         "unresolved": [{"candidate": d(&k, "P3.diff")}, {"candidate": d(&k, "P3.diff")}],
     });
     let p = resign_decision(&k, pred);
-    assert!(invalid(verify_file(&p, &dec_opts(&k, vec![], Some(k.art.clone())))));
+    assert!(invalid(verify_file(
+        &p,
+        &dec_opts(&k, vec![], Some(k.art.clone()))
+    )));
 }
 
 #[test]
@@ -534,7 +601,10 @@ fn t18c_evaluations_do_not_satisfy_accounting() {
         ],
     });
     let p = resign_decision(&k, pred);
-    assert!(invalid(verify_file(&p, &dec_opts(&k, vec![], Some(k.art.clone())))));
+    assert!(invalid(verify_file(
+        &p,
+        &dec_opts(&k, vec![], Some(k.art.clone()))
+    )));
 }
 
 // ------------------------------------------------------------------ evidence
@@ -543,7 +613,10 @@ fn t18c_evaluations_do_not_satisfy_accounting() {
 fn t19_replaced_evidence_bytes() {
     let k = kit();
     std::fs::write(k.art.join("test_log.txt"), b"TAMPERED").unwrap();
-    assert!(invalid(verify_file(&k.dec, &dec_opts(&k, vec![], Some(k.art.clone())))));
+    assert!(invalid(verify_file(
+        &k.dec,
+        &dec_opts(&k, vec![], Some(k.art.clone()))
+    )));
 }
 
 #[test]
@@ -551,19 +624,33 @@ fn t20_same_filename_different_bytes() {
     let k = kit();
     let art2 = k.dir.path().join("art2");
     std::fs::create_dir(&art2).unwrap();
-    for n in ["policy.md", "P1.diff", "P2.diff", "P3.diff", "test_log.txt", "scan.json", "test_report.txt"] {
+    for n in [
+        "policy.md",
+        "P1.diff",
+        "P2.diff",
+        "P3.diff",
+        "test_log.txt",
+        "scan.json",
+        "test_report.txt",
+    ] {
         let src = std::fs::read(k.art.join(n)).unwrap();
         std::fs::write(art2.join(n), &src).unwrap();
     }
     std::fs::write(art2.join("test_log.txt"), b"same name, different bytes").unwrap();
-    assert!(invalid(verify_file(&k.dec, &dec_opts(&k, vec![], Some(art2)))));
+    assert!(invalid(verify_file(
+        &k.dec,
+        &dec_opts(&k, vec![], Some(art2))
+    )));
 }
 
 #[test]
 fn t21_missing_evidence_artifact() {
     let k = kit();
     std::fs::remove_file(k.art.join("test_log.txt")).unwrap();
-    assert!(invalid(verify_file(&k.dec, &dec_opts(&k, vec![], Some(k.art.clone())))));
+    assert!(invalid(verify_file(
+        &k.dec,
+        &dec_opts(&k, vec![], Some(k.art.clone()))
+    )));
 }
 
 // ------------------------------------------------------- canonicalization
@@ -623,7 +710,17 @@ fn t24_28_reorder_invariance_identical_hash() {
         if !rej_order {
             rejs.reverse();
         }
-        build_decision(&key(0xA2), &k.fh, &cands, &a("P1.diff"), &rejs, &[], &[], "ai").unwrap()
+        build_decision(
+            &key(0xA2),
+            &k.fh,
+            &cands,
+            &a("P1.diff"),
+            &rejs,
+            &[],
+            &[],
+            "ai",
+        )
+        .unwrap()
     };
     let (e1, h1) = mk(true, true);
     let (e2, h2) = mk(false, false);
@@ -631,19 +728,47 @@ fn t24_28_reorder_invariance_identical_hash() {
     assert_eq!(e1, e2);
     // Reordered parents hash identically.
     let (p1, ph1) = build_decision(
-        &key(0xA2), &k.fh, &cands, &a("P1.diff"),
-        &[RejectionInput { candidate_path: a("P2.diff"), reason: "r".into(), evidence_paths: vec![] }],
-        &[UnresolvedInput { candidate_path: a("P3.diff"), note: None }],
-        &["sha256:".to_string() + &"aa".repeat(32), "sha256:".to_string() + &"bb".repeat(32)],
+        &key(0xA2),
+        &k.fh,
+        &cands,
+        &a("P1.diff"),
+        &[RejectionInput {
+            candidate_path: a("P2.diff"),
+            reason: "r".into(),
+            evidence_paths: vec![],
+        }],
+        &[UnresolvedInput {
+            candidate_path: a("P3.diff"),
+            note: None,
+        }],
+        &[
+            "sha256:".to_string() + &"aa".repeat(32),
+            "sha256:".to_string() + &"bb".repeat(32),
+        ],
         "ai",
-    ).unwrap();
+    )
+    .unwrap();
     let (p2, ph2) = build_decision(
-        &key(0xA2), &k.fh, &cands, &a("P1.diff"),
-        &[RejectionInput { candidate_path: a("P2.diff"), reason: "r".into(), evidence_paths: vec![] }],
-        &[UnresolvedInput { candidate_path: a("P3.diff"), note: None }],
-        &["sha256:".to_string() + &"bb".repeat(32), "sha256:".to_string() + &"aa".repeat(32)],
+        &key(0xA2),
+        &k.fh,
+        &cands,
+        &a("P1.diff"),
+        &[RejectionInput {
+            candidate_path: a("P2.diff"),
+            reason: "r".into(),
+            evidence_paths: vec![],
+        }],
+        &[UnresolvedInput {
+            candidate_path: a("P3.diff"),
+            note: None,
+        }],
+        &[
+            "sha256:".to_string() + &"bb".repeat(32),
+            "sha256:".to_string() + &"aa".repeat(32),
+        ],
         "ai",
-    ).unwrap();
+    )
+    .unwrap();
     assert_eq!(ph1, ph2);
     assert_eq!(p1, p2);
 }
@@ -655,7 +780,10 @@ fn t31_modify_frame_subject() {
     let k = kit();
     let out = k.dir.path().join("t.dpp.json");
     tamper(&k.frame, &out, |s| s["subject"][0]["name"] = json!("nope"));
-    let opts = VerifyOptions { kind: Kind::Frame, ..dec_opts(&k, vec![], None) };
+    let opts = VerifyOptions {
+        kind: Kind::Frame,
+        ..dec_opts(&k, vec![], None)
+    };
     assert!(invalid(verify_file(&out, &opts)));
 }
 
@@ -673,7 +801,9 @@ fn t32_modify_decision_subject() {
 fn t33_modify_approval_subject() {
     let k = kit();
     let out = k.dir.path().join("t.dpp.json");
-    tamper(&k.appr, &out, |s| s["subject"][0]["name"] = json!("decision-frame"));
+    tamper(&k.appr, &out, |s| {
+        s["subject"][0]["name"] = json!("decision-frame")
+    });
     assert!(invalid(verify_file(&out, &appr_opts(&k, k.dec.clone()))));
 }
 
@@ -743,17 +873,28 @@ fn parented(k: &Kit) -> (PathBuf, PathBuf, String) {
     let a = |n: &str| k.art.join(n);
     let mk = |kk: SigningKey, parents: &[String]| {
         build_decision(
-            &kk, &k.fh, &cands, &a("P1.diff"),
-            &[RejectionInput { candidate_path: a("P2.diff"), reason: "r".into(), evidence_paths: vec![] }],
-            &[UnresolvedInput { candidate_path: a("P3.diff"), note: None }],
-            parents, "ai",
+            &kk,
+            &k.fh,
+            &cands,
+            &a("P1.diff"),
+            &[RejectionInput {
+                candidate_path: a("P2.diff"),
+                reason: "r".into(),
+                evidence_paths: vec![],
+            }],
+            &[UnresolvedInput {
+                candidate_path: a("P3.diff"),
+                note: None,
+            }],
+            parents,
+            "ai",
         )
         .unwrap()
     };
     let (cenv, ch) = mk(key(0xC1), &[]);
     let child = k.dir.path().join("child.dpp.json");
     std::fs::write(&child, &cenv).unwrap();
-    let (renv, _) = mk(key(0xC2), &[ch.clone()]);
+    let (renv, _) = mk(key(0xC2), std::slice::from_ref(&ch));
     let root = k.dir.path().join("root.dpp.json");
     std::fs::write(&root, &renv).unwrap();
     (child, root, ch)
@@ -763,7 +904,10 @@ fn parented(k: &Kit) -> (PathBuf, PathBuf, String) {
 fn t38_referenced_parent_missing() {
     let k = kit();
     let (_, root, _) = parented(&k);
-    assert!(invalid(verify_file(&root, &dec_opts(&k, vec![], Some(k.art.clone())))));
+    assert!(invalid(verify_file(
+        &root,
+        &dec_opts(&k, vec![], Some(k.art.clone()))
+    )));
 }
 
 #[test]
@@ -773,10 +917,21 @@ fn t39_transitive_parent_missing() {
     let a = |n: &str| k.art.join(n);
     let mk = |kk: SigningKey, parents: &[String]| {
         build_decision(
-            &kk, &k.fh, &cands, &a("P1.diff"),
-            &[RejectionInput { candidate_path: a("P2.diff"), reason: "r".into(), evidence_paths: vec![] }],
-            &[UnresolvedInput { candidate_path: a("P3.diff"), note: None }],
-            parents, "ai",
+            &kk,
+            &k.fh,
+            &cands,
+            &a("P1.diff"),
+            &[RejectionInput {
+                candidate_path: a("P2.diff"),
+                reason: "r".into(),
+                evidence_paths: vec![],
+            }],
+            &[UnresolvedInput {
+                candidate_path: a("P3.diff"),
+                note: None,
+            }],
+            parents,
+            "ai",
         )
         .unwrap()
     };
@@ -790,7 +945,10 @@ fn t39_transitive_parent_missing() {
     let d4 = k.dir.path().join("d4.dpp.json");
     std::fs::write(&d4, &e4).unwrap();
     // Supply d2 but not transitive d1.
-    assert!(invalid(verify_file(&d4, &dec_opts(&k, vec![d2], Some(k.art.clone())))));
+    assert!(invalid(verify_file(
+        &d4,
+        &dec_opts(&k, vec![d2], Some(k.art.clone()))
+    )));
 }
 
 #[test]
@@ -798,53 +956,107 @@ fn t39a_parent_frame_missing() {
     let k = kit();
     let a = |n: &str| k.art.join(n);
     // Second frame {P1} + child bound to it.
-    let (fenv, fh2) = build_frame(&key(0xA1), &a("policy.md"), &[], &[a("P1.diff")], "system", 5).unwrap();
+    let (fenv, fh2) = build_frame(
+        &key(0xA1),
+        &a("policy.md"),
+        &[],
+        &[a("P1.diff")],
+        "system",
+        5,
+    )
+    .unwrap();
     let f2 = k.dir.path().join("f2.dpp.json");
     std::fs::write(&f2, &fenv).unwrap();
     let c2: std::collections::HashSet<String> = [d(&k, "P1.diff")].into_iter().collect();
-    let (cenv, ch) = build_decision(&key(0xE1), &fh2, &c2, &a("P1.diff"), &[], &[], &[], "ai").unwrap();
+    let (cenv, ch) =
+        build_decision(&key(0xE1), &fh2, &c2, &a("P1.diff"), &[], &[], &[], "ai").unwrap();
     let child = k.dir.path().join("child.dpp.json");
     std::fs::write(&child, &cenv).unwrap();
     // Root on frame1 references the frame2-bound child; frame2 not supplied.
     let cands = frame_candidates_of(&k.frame).unwrap();
     let (renv, _) = build_decision(
-        &key(0xE2), &k.fh, &cands, &a("P1.diff"),
-        &[RejectionInput { candidate_path: a("P2.diff"), reason: "r".into(), evidence_paths: vec![] }],
-        &[UnresolvedInput { candidate_path: a("P3.diff"), note: None }],
-        &[ch], "ai",
+        &key(0xE2),
+        &k.fh,
+        &cands,
+        &a("P1.diff"),
+        &[RejectionInput {
+            candidate_path: a("P2.diff"),
+            reason: "r".into(),
+            evidence_paths: vec![],
+        }],
+        &[UnresolvedInput {
+            candidate_path: a("P3.diff"),
+            note: None,
+        }],
+        &[ch],
+        "ai",
     )
     .unwrap();
     let root = k.dir.path().join("root.dpp.json");
     std::fs::write(&root, &renv).unwrap();
-    assert!(invalid(verify_file(&root, &dec_opts(&k, vec![child], Some(k.art.clone())))));
+    assert!(invalid(verify_file(
+        &root,
+        &dec_opts(&k, vec![child], Some(k.art.clone()))
+    )));
 }
 
 #[test]
 fn t39b_transitive_parent_frame_missing() {
     let k = kit();
     let a = |n: &str| k.art.join(n);
-    let (fenv, fh2) = build_frame(&key(0xA1), &a("policy.md"), &[], &[a("P1.diff")], "system", 5).unwrap();
+    let (fenv, fh2) = build_frame(
+        &key(0xA1),
+        &a("policy.md"),
+        &[],
+        &[a("P1.diff")],
+        "system",
+        5,
+    )
+    .unwrap();
     let f2 = k.dir.path().join("f2.dpp.json");
     std::fs::write(&f2, &fenv).unwrap();
     let c2: std::collections::HashSet<String> = [d(&k, "P1.diff")].into_iter().collect();
     let cands = frame_candidates_of(&k.frame).unwrap();
-    let (e1, h1) = build_decision(&key(0xF1), &fh2, &c2, &a("P1.diff"), &[], &[], &[], "ai").unwrap();
+    let (e1, h1) =
+        build_decision(&key(0xF1), &fh2, &c2, &a("P1.diff"), &[], &[], &[], "ai").unwrap();
     let d1 = k.dir.path().join("d1.dpp.json");
     std::fs::write(&d1, &e1).unwrap();
     let (e2, h2) = build_decision(
-        &key(0xF2), &k.fh, &cands, &a("P1.diff"),
-        &[RejectionInput { candidate_path: a("P2.diff"), reason: "r".into(), evidence_paths: vec![] }],
-        &[UnresolvedInput { candidate_path: a("P3.diff"), note: None }],
-        &[h1], "ai",
+        &key(0xF2),
+        &k.fh,
+        &cands,
+        &a("P1.diff"),
+        &[RejectionInput {
+            candidate_path: a("P2.diff"),
+            reason: "r".into(),
+            evidence_paths: vec![],
+        }],
+        &[UnresolvedInput {
+            candidate_path: a("P3.diff"),
+            note: None,
+        }],
+        &[h1],
+        "ai",
     )
     .unwrap();
     let d2 = k.dir.path().join("d2.dpp.json");
     std::fs::write(&d2, &e2).unwrap();
     let (e4, _) = build_decision(
-        &key(0xF3), &k.fh, &cands, &a("P1.diff"),
-        &[RejectionInput { candidate_path: a("P2.diff"), reason: "r".into(), evidence_paths: vec![] }],
-        &[UnresolvedInput { candidate_path: a("P3.diff"), note: None }],
-        &[h2], "ai",
+        &key(0xF3),
+        &k.fh,
+        &cands,
+        &a("P1.diff"),
+        &[RejectionInput {
+            candidate_path: a("P2.diff"),
+            reason: "r".into(),
+            evidence_paths: vec![],
+        }],
+        &[UnresolvedInput {
+            candidate_path: a("P3.diff"),
+            note: None,
+        }],
+        &[h2],
+        "ai",
     )
     .unwrap();
     let d4 = k.dir.path().join("d4.dpp.json");
@@ -864,14 +1076,28 @@ fn t40_parent_content_changed() {
     let cands = frame_candidates_of(&k.frame).unwrap();
     let a = |n: &str| k.art.join(n);
     let (cenv, _) = build_decision(
-        &key(0xC1), &k.fh, &cands, &a("P2.diff"),
-        &[RejectionInput { candidate_path: a("P1.diff"), reason: "changed".into(), evidence_paths: vec![] }],
-        &[UnresolvedInput { candidate_path: a("P3.diff"), note: None }],
-        &[], "ai",
+        &key(0xC1),
+        &k.fh,
+        &cands,
+        &a("P2.diff"),
+        &[RejectionInput {
+            candidate_path: a("P1.diff"),
+            reason: "changed".into(),
+            evidence_paths: vec![],
+        }],
+        &[UnresolvedInput {
+            candidate_path: a("P3.diff"),
+            note: None,
+        }],
+        &[],
+        "ai",
     )
     .unwrap();
     std::fs::write(&child, &cenv).unwrap();
-    assert!(invalid(verify_file(&root, &dec_opts(&k, vec![child], Some(k.art.clone())))));
+    assert!(invalid(verify_file(
+        &root,
+        &dec_opts(&k, vec![child], Some(k.art.clone()))
+    )));
 }
 
 #[test]
@@ -880,10 +1106,21 @@ fn t41_duplicate_parent_reference() {
     let cands = frame_candidates_of(&k.frame).unwrap();
     let a = |n: &str| k.art.join(n);
     let (cenv, ch) = build_decision(
-        &key(0xC1), &k.fh, &cands, &a("P1.diff"),
-        &[RejectionInput { candidate_path: a("P2.diff"), reason: "r".into(), evidence_paths: vec![] }],
-        &[UnresolvedInput { candidate_path: a("P3.diff"), note: None }],
-        &[], "ai",
+        &key(0xC1),
+        &k.fh,
+        &cands,
+        &a("P1.diff"),
+        &[RejectionInput {
+            candidate_path: a("P2.diff"),
+            reason: "r".into(),
+            evidence_paths: vec![],
+        }],
+        &[UnresolvedInput {
+            candidate_path: a("P3.diff"),
+            note: None,
+        }],
+        &[],
+        "ai",
     )
     .unwrap();
     let child = k.dir.path().join("child.dpp.json");
@@ -897,7 +1134,10 @@ fn t41_duplicate_parent_reference() {
         "parent_decisions": [ch.clone(), ch],
     });
     let p = resign_decision(&k, pred);
-    assert!(invalid(verify_file(&p, &dec_opts(&k, vec![child], Some(k.art.clone())))));
+    assert!(invalid(verify_file(
+        &p,
+        &dec_opts(&k, vec![child], Some(k.art.clone()))
+    )));
 }
 
 #[test]
@@ -921,15 +1161,29 @@ fn t43_extra_parent_warns_and_passes() {
     let cands = frame_candidates_of(&k.frame).unwrap();
     let a = |n: &str| k.art.join(n);
     let (eenv, _) = build_decision(
-        &key(0xE9), &k.fh, &cands, &a("P2.diff"),
-        &[RejectionInput { candidate_path: a("P1.diff"), reason: "other view".into(), evidence_paths: vec![] }],
-        &[UnresolvedInput { candidate_path: a("P3.diff"), note: None }],
-        &[], "ai",
+        &key(0xE9),
+        &k.fh,
+        &cands,
+        &a("P2.diff"),
+        &[RejectionInput {
+            candidate_path: a("P1.diff"),
+            reason: "other view".into(),
+            evidence_paths: vec![],
+        }],
+        &[UnresolvedInput {
+            candidate_path: a("P3.diff"),
+            note: None,
+        }],
+        &[],
+        "ai",
     )
     .unwrap();
     let extra = k.dir.path().join("extra.dpp.json");
     std::fs::write(&extra, &eenv).unwrap();
-    let rep = valid(verify_file(&root, &dec_opts(&k, vec![child, extra], Some(k.art.clone()))));
+    let rep = valid(verify_file(
+        &root,
+        &dec_opts(&k, vec![child, extra], Some(k.art.clone())),
+    ));
     assert!(rep.warnings.iter().any(|w| w.code == "unreferenced-parent"));
 }
 
@@ -937,7 +1191,15 @@ fn t43_extra_parent_warns_and_passes() {
 fn t43a_extra_frame_warns_and_passes() {
     let k = kit();
     let a = |n: &str| k.art.join(n);
-    let (fenv, _) = build_frame(&key(0xA1), &a("policy.md"), &[], &[a("P1.diff")], "system", 5).unwrap();
+    let (fenv, _) = build_frame(
+        &key(0xA1),
+        &a("policy.md"),
+        &[],
+        &[a("P1.diff")],
+        "system",
+        5,
+    )
+    .unwrap();
     let f2 = k.dir.path().join("f2.dpp.json");
     std::fs::write(&f2, &fenv).unwrap();
     let opts = VerifyOptions {
@@ -958,10 +1220,21 @@ fn t44_approval_of_modified_decision() {
     let cands = frame_candidates_of(&k.frame).unwrap();
     let a = |n: &str| k.art.join(n);
     let (denv, _) = build_decision(
-        &key(0xA2), &k.fh, &cands, &a("P2.diff"),
-        &[RejectionInput { candidate_path: a("P1.diff"), reason: "changed".into(), evidence_paths: vec![] }],
-        &[UnresolvedInput { candidate_path: a("P3.diff"), note: None }],
-        &[], "ai",
+        &key(0xA2),
+        &k.fh,
+        &cands,
+        &a("P2.diff"),
+        &[RejectionInput {
+            candidate_path: a("P1.diff"),
+            reason: "changed".into(),
+            evidence_paths: vec![],
+        }],
+        &[UnresolvedInput {
+            candidate_path: a("P3.diff"),
+            note: None,
+        }],
+        &[],
+        "ai",
     )
     .unwrap();
     std::fs::write(&k.dec, &denv).unwrap();
@@ -1010,15 +1283,29 @@ fn full_depth_parent_accounting_hole_fails_root() {
     let cands = frame_candidates_of(&k.frame).unwrap();
     let a = |n: &str| k.art.join(n);
     let (renv, _) = build_decision(
-        &key(0xCA), &k.fh, &cands, &a("P1.diff"),
-        &[RejectionInput { candidate_path: a("P2.diff"), reason: "r".into(), evidence_paths: vec![] }],
-        &[UnresolvedInput { candidate_path: a("P3.diff"), note: None }],
-        &[ch], "ai",
+        &key(0xCA),
+        &k.fh,
+        &cands,
+        &a("P1.diff"),
+        &[RejectionInput {
+            candidate_path: a("P2.diff"),
+            reason: "r".into(),
+            evidence_paths: vec![],
+        }],
+        &[UnresolvedInput {
+            candidate_path: a("P3.diff"),
+            note: None,
+        }],
+        &[ch],
+        "ai",
     )
     .unwrap();
     let root = k.dir.path().join("root.dpp.json");
     std::fs::write(&root, &renv).unwrap();
-    assert!(invalid(verify_file(&root, &dec_opts(&k, vec![child], Some(k.art.clone())))));
+    assert!(invalid(verify_file(
+        &root,
+        &dec_opts(&k, vec![child], Some(k.art.clone()))
+    )));
 }
 
 #[test]
@@ -1032,7 +1319,10 @@ fn semantic_envelope_dedupe_warns_and_passes() {
     dup["signatures"].as_array_mut().unwrap().push(first);
     let dup_path = k.dir.path().join("dup.dpp.json");
     std::fs::write(&dup_path, serde_json::to_vec(&dup).unwrap()).unwrap();
-    let rep = valid(verify_file(&root, &dec_opts(&k, vec![child, dup_path], Some(k.art.clone()))));
+    let rep = valid(verify_file(
+        &root,
+        &dec_opts(&k, vec![child, dup_path], Some(k.art.clone())),
+    ));
     assert!(rep.warnings.iter().any(|w| w.code == "duplicate-decision"));
 }
 
@@ -1052,7 +1342,10 @@ fn evaluations_present_verify_against_artifacts() {
                 reason: "r".into(),
                 evidence_paths: vec![],
             }],
-            unresolved: vec![UnresolvedInput { candidate_path: a("P3.diff"), note: None }],
+            unresolved: vec![UnresolvedInput {
+                candidate_path: a("P3.diff"),
+                note: None,
+            }],
             evaluations: vec![EvaluationInput {
                 candidate_path: a("P1.diff"),
                 operation: "test_suite".into(),
@@ -1069,5 +1362,8 @@ fn evaluations_present_verify_against_artifacts() {
     valid(verify_file(&p, &dec_opts(&k, vec![], Some(k.art.clone()))));
     // Missing result artifact fails.
     std::fs::remove_file(k.art.join("test_report.txt")).unwrap();
-    assert!(invalid(verify_file(&p, &dec_opts(&k, vec![], Some(k.art.clone())))));
+    assert!(invalid(verify_file(
+        &p,
+        &dec_opts(&k, vec![], Some(k.art.clone()))
+    )));
 }

@@ -29,9 +29,9 @@ impl FramePredicate {
     /// Strict parse: deny unknown fields, reject null (handled by canonical
     /// pre-scan), then semantic validation.
     pub fn parse(value: &Value) -> Result<Self, VerifyError> {
-        let obj = value.as_object().ok_or_else(|| {
-            VerifyError::SchemaError("frame predicate must be an object".into())
-        })?;
+        let obj = value
+            .as_object()
+            .ok_or_else(|| VerifyError::SchemaError("frame predicate must be an object".into()))?;
         for k in obj.keys() {
             if !matches!(
                 k.as_str(),
@@ -53,12 +53,16 @@ impl FramePredicate {
             return Err(VerifyError::SchemaError("bad policy_hash".into()));
         }
         if self.candidate_set.is_empty() {
-            return Err(VerifyError::SchemaError("candidate_set must be non-empty".into()));
+            return Err(VerifyError::SchemaError(
+                "candidate_set must be non-empty".into(),
+            ));
         }
         check_unique_sorted("candidate_set", &self.candidate_set)?;
         for d in &self.candidate_set {
             if !is_digest_str(d) {
-                return Err(VerifyError::SchemaError(format!("bad candidate digest: {d}")));
+                return Err(VerifyError::SchemaError(format!(
+                    "bad candidate digest: {d}"
+                )));
             }
         }
         if let Some(inputs) = &self.input_set {
@@ -70,7 +74,9 @@ impl FramePredicate {
             }
         }
         if self.timestamp < 0 {
-            return Err(VerifyError::SchemaError("timestamp must be non-negative".into()));
+            return Err(VerifyError::SchemaError(
+                "timestamp must be non-negative".into(),
+            ));
         }
         crate::identity::check_did_key_wellformed(&self.frame_authority.id)?;
         Ok(())
@@ -86,7 +92,9 @@ fn check_unique_sorted(name: &str, items: &[String]) -> Result<(), VerifyError> 
     let mut seen = HashSet::new();
     for d in items {
         if !seen.insert(d) {
-            return Err(VerifyError::SchemaError(format!("duplicate in {name}: {d}")));
+            return Err(VerifyError::SchemaError(format!(
+                "duplicate in {name}: {d}"
+            )));
         }
     }
     // Signer sorts; verifier requires sorted order (canonicality also covers

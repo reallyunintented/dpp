@@ -6,9 +6,20 @@ on:
 
 jobs:
   test:
+    # Custom scripts/linker.sh targets Linux only.
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: dtolnay/rust-toolchain@1.98.1
+        with:
+          components: rustfmt, clippy
       - run: cargo build --offline
+      - run: cargo clippy --offline --all-targets -- -D warnings
+      - run: cargo fmt --check
       - run: cargo test --offline
+      - run: ./examples/orchestrated-agent/run.sh
+      - run: cargo run --offline --example gen_shell
+      - name: golden freshness
+        # Fails if committed goldens, schemas-adjacent fixtures, or
+        # generated shell integration drift from what the tree produces.
+        run: git diff --exit-code -- fixtures/ schema/ completions/ man/

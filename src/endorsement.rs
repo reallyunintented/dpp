@@ -32,7 +32,10 @@ impl EndorsementPredicate {
             VerifyError::SchemaError("endorsement predicate must be an object".into())
         })?;
         for k in obj.keys() {
-            if !matches!(k.as_str(), "frame_hash" | "endorser" | "statement" | "timestamp") {
+            if !matches!(
+                k.as_str(),
+                "frame_hash" | "endorser" | "statement" | "timestamp"
+            ) {
                 return Err(VerifyError::SchemaError(format!(
                     "unknown endorsement field: {k}"
                 )));
@@ -52,7 +55,9 @@ impl EndorsementPredicate {
             }
         }
         if p.timestamp < 0 {
-            return Err(VerifyError::SchemaError("timestamp must be non-negative".into()));
+            return Err(VerifyError::SchemaError(
+                "timestamp must be non-negative".into(),
+            ));
         }
         // endorser must carry exactly id + type (serde ignores extras without
         // deny_unknown_fields; check raw object here).

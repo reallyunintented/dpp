@@ -31,11 +31,12 @@ pub fn propose_manifest(
     authority_type: &str,
     timestamp: i64,
 ) -> Result<(Value, ManifestFiles), VerifyError> {
-    crate::identity::check_did_key_wellformed(authority_did).map_err(|_| {
-        VerifyError::ParseError("--authority-did must be a did:key".into())
-    })?;
+    crate::identity::check_did_key_wellformed(authority_did)
+        .map_err(|_| VerifyError::ParseError("--authority-did must be a did:key".into()))?;
     if candidate_paths.is_empty() {
-        return Err(VerifyError::ParseError("at least one --candidate required".into()));
+        return Err(VerifyError::ParseError(
+            "at least one --candidate required".into(),
+        ));
     }
     let policy_hash = crate::sign::hash_artifact_path(policy_path)?;
     let mut input_digests = Vec::with_capacity(input_paths.len());
@@ -61,7 +62,9 @@ pub fn propose_manifest(
         let mut seen = HashSet::new();
         for d in &input_digests {
             if !seen.insert(d.clone()) {
-                return Err(VerifyError::SchemaError(format!("duplicate input digest: {d}")));
+                return Err(VerifyError::SchemaError(format!(
+                    "duplicate input digest: {d}"
+                )));
             }
         }
     }
@@ -88,7 +91,10 @@ pub fn propose_manifest(
     crate::frame::FramePredicate::parse(&predicate)?;
     let files = ManifestFiles {
         policy: policy_path.to_string_lossy().to_string(),
-        inputs: input_paths.iter().map(|p| p.to_string_lossy().to_string()).collect(),
+        inputs: input_paths
+            .iter()
+            .map(|p| p.to_string_lossy().to_string())
+            .collect(),
         candidates: candidate_paths
             .iter()
             .map(|p| p.to_string_lossy().to_string())
@@ -111,12 +117,14 @@ pub fn render_manifest(predicate: &Value, files: &ManifestFiles) -> Value {
 
 /// Strict manifest parse: exactly `manifest_version`, `predicate`, `files`.
 pub fn parse_manifest(value: &Value) -> Result<(Value, ManifestFiles), VerifyError> {
-    let obj = value.as_object().ok_or_else(|| {
-        VerifyError::ParseError("manifest must be an object".into())
-    })?;
+    let obj = value
+        .as_object()
+        .ok_or_else(|| VerifyError::ParseError("manifest must be an object".into()))?;
     for k in obj.keys() {
         if k != "manifest_version" && k != "predicate" && k != "files" {
-            return Err(VerifyError::ParseError(format!("unknown manifest field: {k}")));
+            return Err(VerifyError::ParseError(format!(
+                "unknown manifest field: {k}"
+            )));
         }
     }
     let version = obj
@@ -139,19 +147,23 @@ pub fn parse_manifest(value: &Value) -> Result<(Value, ManifestFiles), VerifyErr
         .ok_or_else(|| VerifyError::ParseError("manifest files must be an object".into()))?;
     for k in files.keys() {
         if k != "policy" && k != "inputs" && k != "candidates" {
-            return Err(VerifyError::ParseError(format!("unknown manifest files field: {k}")));
+            return Err(VerifyError::ParseError(format!(
+                "unknown manifest files field: {k}"
+            )));
         }
     }
     let str_array = |key: &str| -> Result<Vec<String>, VerifyError> {
         files
             .get(key)
             .and_then(Value::as_array)
-            .ok_or_else(|| VerifyError::ParseError(format!("manifest files.{key} must be an array")))?
+            .ok_or_else(|| {
+                VerifyError::ParseError(format!("manifest files.{key} must be an array"))
+            })?
             .iter()
             .map(|v| {
-                v.as_str()
-                    .map(str::to_string)
-                    .ok_or_else(|| VerifyError::ParseError(format!("manifest files.{key} must be strings")))
+                v.as_str().map(str::to_string).ok_or_else(|| {
+                    VerifyError::ParseError(format!("manifest files.{key} must be strings"))
+                })
             })
             .collect()
     };
@@ -161,7 +173,9 @@ pub fn parse_manifest(value: &Value) -> Result<(Value, ManifestFiles), VerifyErr
             policy: files
                 .get("policy")
                 .and_then(Value::as_str)
-                .ok_or_else(|| VerifyError::ParseError("manifest files.policy must be a string".into()))?
+                .ok_or_else(|| {
+                    VerifyError::ParseError("manifest files.policy must be a string".into())
+                })?
                 .to_string(),
             inputs: str_array("inputs")?,
             candidates: str_array("candidates")?,
@@ -226,7 +240,9 @@ pub fn sign_manifest(
         got_inputs.sort();
         want_inputs.sort();
         if got_inputs != want_inputs {
-            return Err(VerifyError::SignatureError("manifest input digest mismatch".into()));
+            return Err(VerifyError::SignatureError(
+                "manifest input digest mismatch".into(),
+            ));
         }
         let mut got_cands = Vec::with_capacity(files.candidates.len());
         for h in &files.candidates {
@@ -245,6 +261,7 @@ pub fn sign_manifest(
     }
     let fh = crate::frame::frame_hash(predicate)?;
     let subject = crate::projection::expected_frame_subject(&fh)?;
-    let stmt = crate::sign::build_statement(crate::frame::PREDICATE_TYPE, subject, predicate.clone());
+    let stmt =
+        crate::sign::build_statement(crate::frame::PREDICATE_TYPE, subject, predicate.clone());
     Ok((crate::sign::sign_statement_bytes(&stmt, key, &did)?, fh))
 }

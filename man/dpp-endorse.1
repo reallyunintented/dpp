@@ -1,0 +1,34 @@
+.ie \n(.g .ds Aq \(aq
+.el .ds Aq '
+.TH dpp-endorse 1  "dpp reference implementation" "DPP Manual"
+.SH NAME
+dpp\-endorse \- Countersign agreement with an exact Frame hash
+.SH SYNOPSIS
+\fBdpp endorse\fR [\fB\-\-frame\fR] [\fB\-\-artifacts\fR] [\fB\-\-statement\fR] [\fB\-\-key\fR] [\fB\-\-endorser\-type\fR] [\fB\-\-timestamp\fR] [\fB\-\-output\fR] [\fB\-h\fR|\fB\-\-help\fR] 
+.SH DESCRIPTION
+Countersign agreement with an exact Frame hash
+.SH OPTIONS
+.TP
+\fB\-\-frame\fR=\fIFRAME\fR
+Frame attestation being countersigned
+.TP
+\fB\-\-artifacts\fR=\fIARTIFACTS\fR
+Artifact directory (closed set when supplied)
+.TP
+\fB\-\-statement\fR=\fISTATEMENT\fR
+Optional non\-empty agreement statement
+.TP
+\fB\-\-key\fR=\fIKEY\fR
+Signing (endorser) key
+.TP
+\fB\-\-endorser\-type\fR=\fIendorser\-type\fR [default: system]
+Endorser type: human | ai | system
+.TP
+\fB\-\-timestamp\fR=\fITIMESTAMP\fR
+Unix timestamp override (default: now)
+.TP
+\fB\-\-output\fR=\fIOUTPUT\fR
+Output envelope path
+.TP
+\fB\-h\fR, \fB\-\-help\fR
+Print help

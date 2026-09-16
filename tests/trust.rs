@@ -150,7 +150,14 @@ fn policy_cmd(c: &Chain, policy: &Path, approvals: &[PathBuf]) -> Command {
     cmd
 }
 
-fn approval_for(dec_path: &Path, dir: &Path, name: &str, seed: u8, actor: &str, result: &str) -> PathBuf {
+fn approval_for(
+    dec_path: &Path,
+    dir: &Path,
+    name: &str,
+    seed: u8,
+    actor: &str,
+    result: &str,
+) -> PathBuf {
     let raw = std::fs::read(dec_path).unwrap();
     let env: serde_json::Value = serde_json::from_slice(&raw).unwrap();
     use base64::{engine::general_purpose::STANDARD as B64, Engine};
@@ -168,7 +175,12 @@ fn trust_lists_pass_exit_0() {
     let c = chain();
     let p = policy_doc(c.dir.path(), "p.json", base_policy());
     let out = policy_cmd(&c, &p, &[]).output().unwrap();
-    assert_eq!(out.status.code(), Some(0), "stderr: {}", String::from_utf8_lossy(&out.stderr));
+    assert_eq!(
+        out.status.code(),
+        Some(0),
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
 }
 
 #[test]
@@ -223,7 +235,12 @@ fn unreferenced_parent_excluded_exit_0() {
     let mut cmd = policy_cmd(&c, &p, &[]);
     cmd.arg("--parent").arg(&extra);
     let out = cmd.output().unwrap();
-    assert_eq!(out.status.code(), Some(0), "stderr: {}", String::from_utf8_lossy(&out.stderr));
+    assert_eq!(
+        out.status.code(),
+        Some(0),
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
 }
 
 #[test]
@@ -234,7 +251,10 @@ fn missing_role_exit_3_and_unknown_role_exit_2() {
     // forensics undefined -> parse error exit 2; define it empty-membered? roles
     // require non-empty members, so use a defined-but-absent role instead.
     let p = policy_doc(c.dir.path(), "p.json", b);
-    assert_eq!(policy_cmd(&c, &p, &[]).output().unwrap().status.code(), Some(2));
+    assert_eq!(
+        policy_cmd(&c, &p, &[]).output().unwrap().status.code(),
+        Some(2)
+    );
 
     let mut b2 = base_policy();
     b2["roles"] = serde_json::json!({"security": [did(0xA1)], "forensics": [did(0xFF)]});
@@ -253,9 +273,21 @@ fn role_satisfied_via_approver_exit_0() {
     b["roles"] = serde_json::json!({"audit": [did(0xB1)]});
     b["required_roles"] = serde_json::json!(["audit"]);
     let p = policy_doc(c.dir.path(), "p.json", b);
-    let a = approval_for(&c.root, c.dir.path(), "a.dpp.json", 0xB1, "human", "approved");
+    let a = approval_for(
+        &c.root,
+        c.dir.path(),
+        "a.dpp.json",
+        0xB1,
+        "human",
+        "approved",
+    );
     let out = policy_cmd(&c, &p, &[a]).output().unwrap();
-    assert_eq!(out.status.code(), Some(0), "stderr: {}", String::from_utf8_lossy(&out.stderr));
+    assert_eq!(
+        out.status.code(),
+        Some(0),
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
 }
 
 #[test]
@@ -264,10 +296,29 @@ fn quorum_two_distinct_humans_exit_0() {
     let mut b = base_policy();
     b["approval_quorum"] = serde_json::json!({"count": 2, "actor_type": "human"});
     let p = policy_doc(c.dir.path(), "p.json", b);
-    let a1 = approval_for(&c.root, c.dir.path(), "a1.dpp.json", 0xB1, "human", "approved");
-    let a2 = approval_for(&c.root, c.dir.path(), "a2.dpp.json", 0xB2, "human", "approved");
+    let a1 = approval_for(
+        &c.root,
+        c.dir.path(),
+        "a1.dpp.json",
+        0xB1,
+        "human",
+        "approved",
+    );
+    let a2 = approval_for(
+        &c.root,
+        c.dir.path(),
+        "a2.dpp.json",
+        0xB2,
+        "human",
+        "approved",
+    );
     let out = policy_cmd(&c, &p, &[a1, a2]).output().unwrap();
-    assert_eq!(out.status.code(), Some(0), "stderr: {}", String::from_utf8_lossy(&out.stderr));
+    assert_eq!(
+        out.status.code(),
+        Some(0),
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
 }
 
 #[test]
@@ -276,7 +327,14 @@ fn quorum_single_approval_exit_3() {
     let mut b = base_policy();
     b["approval_quorum"] = serde_json::json!({"count": 2});
     let p = policy_doc(c.dir.path(), "p.json", b);
-    let a1 = approval_for(&c.root, c.dir.path(), "a1.dpp.json", 0xB1, "human", "approved");
+    let a1 = approval_for(
+        &c.root,
+        c.dir.path(),
+        "a1.dpp.json",
+        0xB1,
+        "human",
+        "approved",
+    );
     let out = policy_cmd(&c, &p, &[a1]).output().unwrap();
     assert_eq!(out.status.code(), Some(3));
     assert!(String::from_utf8_lossy(&out.stderr).contains("approval-quorum-unmet"));
@@ -289,8 +347,22 @@ fn quorum_same_actor_twice_exit_3() {
     b["approval_quorum"] = serde_json::json!({"count": 2});
     let p = policy_doc(c.dir.path(), "p.json", b);
     // Same seed => same approver DID twice.
-    let a1 = approval_for(&c.root, c.dir.path(), "a1.dpp.json", 0xB1, "human", "approved");
-    let a2 = approval_for(&c.root, c.dir.path(), "a2.dpp.json", 0xB1, "human", "approved");
+    let a1 = approval_for(
+        &c.root,
+        c.dir.path(),
+        "a1.dpp.json",
+        0xB1,
+        "human",
+        "approved",
+    );
+    let a2 = approval_for(
+        &c.root,
+        c.dir.path(),
+        "a2.dpp.json",
+        0xB1,
+        "human",
+        "approved",
+    );
     let out = policy_cmd(&c, &p, &[a1, a2]).output().unwrap();
     assert_eq!(out.status.code(), Some(3));
 }
@@ -301,9 +373,23 @@ fn quorum_filters_nonhuman_and_rejected() {
     let mut b = base_policy();
     b["approval_quorum"] = serde_json::json!({"count": 2, "actor_type": "human"});
     let p = policy_doc(c.dir.path(), "p.json", b);
-    let a1 = approval_for(&c.root, c.dir.path(), "a1.dpp.json", 0xB1, "human", "approved");
+    let a1 = approval_for(
+        &c.root,
+        c.dir.path(),
+        "a1.dpp.json",
+        0xB1,
+        "human",
+        "approved",
+    );
     let a2 = approval_for(&c.root, c.dir.path(), "a2.dpp.json", 0xB2, "ai", "approved");
-    let a3 = approval_for(&c.root, c.dir.path(), "a3.dpp.json", 0xB3, "human", "rejected");
+    let a3 = approval_for(
+        &c.root,
+        c.dir.path(),
+        "a3.dpp.json",
+        0xB3,
+        "human",
+        "rejected",
+    );
     let out = policy_cmd(&c, &p, &[a1, a2, a3]).output().unwrap();
     assert_eq!(out.status.code(), Some(3));
 }
@@ -317,13 +403,21 @@ fn v10_files_still_parse_and_trust_fields_rejected() {
         serde_json::json!({"policy_version": "dpp-policy/1.0", "max_unresolved": 5}),
     );
     let out = policy_cmd(&c, &p10, &[]).output().unwrap();
-    assert_eq!(out.status.code(), Some(0), "stderr: {}", String::from_utf8_lossy(&out.stderr));
+    assert_eq!(
+        out.status.code(),
+        Some(0),
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
     let bad = policy_doc(
         c.dir.path(),
         "bad.json",
         serde_json::json!({"policy_version": "dpp-policy/1.0", "required_roles": ["x"]}),
     );
-    assert_eq!(policy_cmd(&c, &bad, &[]).output().unwrap().status.code(), Some(2));
+    assert_eq!(
+        policy_cmd(&c, &bad, &[]).output().unwrap().status.code(),
+        Some(2)
+    );
 }
 
 #[test]
@@ -331,10 +425,19 @@ fn golden_trust_strict_passes_on_multi_agent_fixtures() {
     // Committed goldens end to end: D4 + human approval satisfy trust-strict.
     let dir = tempfile::tempdir().unwrap();
     for f in [
-        "policy.md", "P1.diff", "P2.diff", "P3.diff",
-        "test_log.txt", "scan.json", "test_report.txt",
+        "policy.md",
+        "P1.diff",
+        "P2.diff",
+        "P3.diff",
+        "test_log.txt",
+        "scan.json",
+        "test_report.txt",
     ] {
-        std::fs::copy(Path::new("fixtures/multi-agent").join(f), dir.path().join(f)).unwrap();
+        std::fs::copy(
+            Path::new("fixtures/multi-agent").join(f),
+            dir.path().join(f),
+        )
+        .unwrap();
     }
     let g = |n: &str| Path::new("fixtures/multi-agent").join(n);
     let mut cmd = Command::new(bin());
@@ -355,5 +458,10 @@ fn golden_trust_strict_passes_on_multi_agent_fixtures() {
         .args(["--approval"])
         .arg(g("approval.dpp.json"));
     let out = cmd.output().unwrap();
-    assert_eq!(out.status.code(), Some(0), "stderr: {}", String::from_utf8_lossy(&out.stderr));
+    assert_eq!(
+        out.status.code(),
+        Some(0),
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
 }

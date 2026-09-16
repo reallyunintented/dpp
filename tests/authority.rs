@@ -93,7 +93,9 @@ fn wrong_key_refused_exit_class() {
     let (pred, files) = propose(&k, 100);
     let other = key(0xFF);
     let mut warnings = vec![];
-    let r = sign_manifest(&other, &pred, &files, Some(&k.art), &mut |m| warnings.push(m));
+    let r = sign_manifest(&other, &pred, &files, Some(&k.art), &mut |m| {
+        warnings.push(m)
+    });
     assert!(matches!(r, Err(dpp::errors::VerifyError::ParseError(_))));
 }
 
@@ -106,7 +108,10 @@ fn digest_substitution_refused() {
     let fa = load_signing_key(&k.fa_key).unwrap();
     let mut warnings = vec![];
     let r = sign_manifest(&fa, &pred, &files, Some(&k.art), &mut |m| warnings.push(m));
-    assert!(matches!(r, Err(dpp::errors::VerifyError::SignatureError(_))));
+    assert!(matches!(
+        r,
+        Err(dpp::errors::VerifyError::SignatureError(_))
+    ));
 }
 
 #[test]
@@ -125,11 +130,14 @@ fn manifest_strictness() {
     let k = kit();
     let (pred, _) = propose(&k, 100);
     // Unknown top-level field.
-    let mut bad = dpp::manifest::render_manifest(&pred, &dpp::manifest::ManifestFiles {
-        policy: "p".into(),
-        inputs: vec![],
-        candidates: vec!["c".into()],
-    });
+    let mut bad = dpp::manifest::render_manifest(
+        &pred,
+        &dpp::manifest::ManifestFiles {
+            policy: "p".into(),
+            inputs: vec![],
+            candidates: vec!["c".into()],
+        },
+    );
     bad["zzz"] = serde_json::json!(1);
     assert!(parse_manifest(&bad).is_err());
     // Bad version.
@@ -252,11 +260,22 @@ fn cli_split_workflow_and_kind_routing() {
         .arg(k.art.join("policy.md"))
         .args(["--candidate"])
         .arg(k.art.join("P1.diff"))
-        .args(["--authority-did", &k.fa_did, "--timestamp", "100", "--output"])
+        .args([
+            "--authority-did",
+            &k.fa_did,
+            "--timestamp",
+            "100",
+            "--output",
+        ])
         .arg(&mp)
         .output()
         .unwrap();
-    assert_eq!(out.status.code(), Some(0), "stderr: {}", String::from_utf8_lossy(&out.stderr));
+    assert_eq!(
+        out.status.code(),
+        Some(0),
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
     // Wrong key via CLI -> exit 2.
     let wrong = k.dir.path().join("wrong.key");
     dpp::sign::write_key_file(&wrong, &key(0xFF), false).unwrap();
@@ -282,7 +301,12 @@ fn cli_split_workflow_and_kind_routing() {
         .arg(&fp)
         .output()
         .unwrap();
-    assert_eq!(out.status.code(), Some(0), "stderr: {}", String::from_utf8_lossy(&out.stderr));
+    assert_eq!(
+        out.status.code(),
+        Some(0),
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
     let ep = k.dir.path().join("end.dpp.json");
     let out = Command::new(bin())
         .args(["endorse", "--frame"])
@@ -293,10 +317,18 @@ fn cli_split_workflow_and_kind_routing() {
         .arg(&ep)
         .output()
         .unwrap();
-    assert_eq!(out.status.code(), Some(0), "stderr: {}", String::from_utf8_lossy(&out.stderr));
+    assert_eq!(
+        out.status.code(),
+        Some(0),
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
     // Right kind passes; wrong kind is a usage error.
     let mut v = Command::new(bin());
-    v.args(["verify"]).arg(&ep).args(["--kind", "endorsement", "--frame"]).arg(&fp);
+    v.args(["verify"])
+        .arg(&ep)
+        .args(["--kind", "endorsement", "--frame"])
+        .arg(&fp);
     assert_eq!(v.output().unwrap().status.code(), Some(0));
     let mut v2 = Command::new(bin());
     v2.args(["verify"]).arg(&ep).args(["--kind", "frame"]);

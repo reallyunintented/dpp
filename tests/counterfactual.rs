@@ -69,7 +69,13 @@ fn kit() -> Kit {
     .unwrap();
     let dec = dir.path().join("decision.dpp.json");
     std::fs::write(&dec, &denv).unwrap();
-    Kit { dir, art, frame, dec, dh }
+    Kit {
+        dir,
+        art,
+        frame,
+        dec,
+        dh,
+    }
 }
 
 fn cf_opts(k: &Kit, cf_dec: PathBuf) -> VerifyOptions {
@@ -110,7 +116,13 @@ fn invalid(r: Result<Report, dpp::errors::VerifyError>) -> bool {
 #[test]
 fn roundtrip_valid() {
     let k = kit();
-    let p = build_cf(&k, "P2.diff", "test_suite", "report.txt", Some("would have failed"));
+    let p = build_cf(
+        &k,
+        "P2.diff",
+        "test_suite",
+        "report.txt",
+        Some("would have failed"),
+    );
     let rep = verify_file(&p, &cf_opts(&k, k.dec.clone())).unwrap();
     assert!(rep.valid, "{:?}", rep.errors);
     assert_eq!(rep.decision_hash.as_deref(), Some(k.dh.as_str()));
@@ -150,8 +162,10 @@ fn tampered_payload_fails() {
     let p = build_cf(&k, "P2.diff", "test_suite", "report.txt", None);
     let raw = std::fs::read(&p).unwrap();
     let mut env: serde_json::Value = serde_json::from_slice(&raw).unwrap();
-    env["signatures"][0]["sig"] =
-        serde_json::json!(base64::Engine::encode(&base64::engine::general_purpose::STANDARD, [3u8; 64]));
+    env["signatures"][0]["sig"] = serde_json::json!(base64::Engine::encode(
+        &base64::engine::general_purpose::STANDARD,
+        [3u8; 64]
+    ));
     let bad = k.dir.path().join("bad.dpp.json");
     std::fs::write(&bad, serde_json::to_vec(&env).unwrap()).unwrap();
     assert!(invalid(verify_file(&bad, &cf_opts(&k, k.dec.clone()))));
@@ -223,7 +237,12 @@ fn counterfactual_never_satisfies_accounting() {
     let stmt: serde_json::Value =
         serde_json::from_slice(&B64.decode(env["payload"].as_str().unwrap()).unwrap()).unwrap();
     let fh = dpp::frame::frame_hash(&stmt["predicate"]).unwrap();
-    let digest = |n: &str| format!("sha256:{}", dpp::crypto::sha256_bytes(&std::fs::read(a(n)).unwrap()));
+    let digest = |n: &str| {
+        format!(
+            "sha256:{}",
+            dpp::crypto::sha256_bytes(&std::fs::read(a(n)).unwrap())
+        )
+    };
     let holey = serde_json::json!({
         "frame_hash": fh,
         "decision_actor": {"id": did_for_signing_key(&key(0xD2)), "type": "ai"},
@@ -265,7 +284,10 @@ fn builder_rejects_bad_inputs() {
         timestamp: 1,
     };
     assert!(build_counterfactual(&key(0xD3), &good).is_ok());
-    let bad_op = CounterfactualInput { operation: String::new(), ..good.clone() };
+    let bad_op = CounterfactualInput {
+        operation: String::new(),
+        ..good.clone()
+    };
     assert!(build_counterfactual(&key(0xD3), &bad_op).is_err());
     let bad_note = CounterfactualInput {
         note: Some(String::new()),
@@ -277,7 +299,10 @@ fn builder_rejects_bad_inputs() {
         ..good.clone()
     };
     assert!(build_counterfactual(&key(0xD3), &bad_dh).is_err());
-    let bad_ts = CounterfactualInput { timestamp: -1, ..good.clone() };
+    let bad_ts = CounterfactualInput {
+        timestamp: -1,
+        ..good.clone()
+    };
     assert!(build_counterfactual(&key(0xD3), &bad_ts).is_err());
 }
 
@@ -285,10 +310,19 @@ fn builder_rejects_bad_inputs() {
 fn golden_counterfactual_fixture() {
     let dir = tempfile::tempdir().unwrap();
     for f in [
-        "policy.md", "P1.diff", "P2.diff", "P3.diff",
-        "test_log.txt", "scan.json", "test_report.txt",
+        "policy.md",
+        "P1.diff",
+        "P2.diff",
+        "P3.diff",
+        "test_log.txt",
+        "scan.json",
+        "test_report.txt",
     ] {
-        std::fs::copy(Path::new("fixtures/multi-agent").join(f), dir.path().join(f)).unwrap();
+        std::fs::copy(
+            Path::new("fixtures/multi-agent").join(f),
+            dir.path().join(f),
+        )
+        .unwrap();
     }
     let g = |n: &str| Path::new("fixtures/counterfactual").join(n);
     let mg = |n: &str| Path::new("fixtures/multi-agent").join(n);
@@ -330,6 +364,8 @@ fn golden_counterfactual_fixture() {
     );
     // And it fails under --kind decision (usage error).
     let mut cmd2 = std::process::Command::new(PathBuf::from(env!("CARGO_BIN_EXE_dpp")));
-    cmd2.args(["verify"]).arg(g("cf.dpp.json")).args(["--kind", "decision"]);
+    cmd2.args(["verify"])
+        .arg(g("cf.dpp.json"))
+        .args(["--kind", "decision"]);
     assert_eq!(cmd2.output().unwrap().status.code(), Some(2));
 }

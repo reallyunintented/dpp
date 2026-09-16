@@ -1,0 +1,46 @@
+.ie \n(.g .ds Aq \(aq
+.el .ds Aq '
+.TH dpp-help 1  "dpp reference implementation" "DPP Manual"
+.SH NAME
+dpp\-help \- Print this message or the help of the given subcommand(s)
+.SH SYNOPSIS
+\fBdpp help\fR [\fIsubcommands\fR]
+.SH DESCRIPTION
+Print this message or the help of the given subcommand(s)
+.SH SUBCOMMANDS
+.TP
+dpp\-help\-verify(1)
+Verify an attestation
+.TP
+dpp\-help\-frame(1)
+Create a signed Frame attestation from local files
+.TP
+dpp\-help\-approve(1)
+Sign an Approval attestation for a verified Decision
+.TP
+dpp\-help\-keygen(1)
+Generate an Ed25519 signing key (PKCS#8 PEM)
+.TP
+dpp\-help\-policy(1)
+Evaluate an organizational policy over a verified Decision
+.TP
+dpp\-help\-transparency(1)
+Anchor attestation hashes in a local transparency log
+.TP
+dpp\-help\-frame\-propose(1)
+Propose a Frame for an external authority to sign (no keys needed)
+.TP
+dpp\-help\-frame\-sign(1)
+Sign a proposed Frame manifest as the named authority
+.TP
+dpp\-help\-endorse(1)
+Countersign agreement with an exact Frame hash
+.TP
+dpp\-help\-witness\-cosign(1)
+Witness a transparency log state (root + size)
+.TP
+dpp\-help\-disclose(1)
+Build a disclosure package from a redaction attestation + salts
+.TP
+dpp\-help\-help(1)
+Print this message or the help of the given subcommand(s)

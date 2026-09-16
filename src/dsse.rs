@@ -65,14 +65,18 @@ pub fn parse_envelope(raw: &[u8]) -> Result<Envelope, VerifyError> {
         .decode(payload_b64)
         .map_err(|e| VerifyError::ParseError(format!("payload base64 invalid: {e}")))?;
     if payload.len() > MAX_ENVELOPE_BYTES {
-        return Err(VerifyError::ResourceLimitError("decoded payload too large".into()));
+        return Err(VerifyError::ResourceLimitError(
+            "decoded payload too large".into(),
+        ));
     }
     let sigs = obj
         .get("signatures")
         .and_then(Value::as_array)
         .ok_or_else(|| VerifyError::ParseError("envelope.signatures must be an array".into()))?;
     if sigs.is_empty() {
-        return Err(VerifyError::SchemaError("envelope.signatures must be non-empty".into()));
+        return Err(VerifyError::SchemaError(
+            "envelope.signatures must be non-empty".into(),
+        ));
     }
     let mut signatures = Vec::with_capacity(sigs.len());
     for s in sigs {
@@ -145,9 +149,8 @@ pub fn verify_envelope(
                 entry.keyid
             )));
         }
-        let sig = Signature::from_slice(&entry.sig).map_err(|e| {
-            VerifyError::SignatureError(format!("malformed signature: {e}"))
-        })?;
+        let sig = Signature::from_slice(&entry.sig)
+            .map_err(|e| VerifyError::SignatureError(format!("malformed signature: {e}")))?;
         vk.verify(&msg, &sig).map_err(|e| {
             VerifyError::SignatureError(format!("signature verification failed: {e}"))
         })?;

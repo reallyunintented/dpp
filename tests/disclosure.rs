@@ -2,9 +2,9 @@
 //! digest binding, Schnorr/DLEQ proofs, cross-attestation linkage,
 //! kind routing, and golden fixtures.
 
-use dpp::errors::{Kind, VerifyError};
+use dpp::errors::Kind;
 use dpp::sign::{build_decision, build_frame, build_redaction, did_for_signing_key};
-use dpp::verify::{verify_file, Report, VerifyOptions};
+use dpp::verify::{verify_file, VerifyOptions};
 use ed25519_dalek::SigningKey;
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -85,13 +85,13 @@ fn kit() -> Kit {
 fn redact(
     k: &Kit,
     fields: &[String],
-) -> (Vec<u8>, serde_json::Value, dpp::redaction::RedactionPredicate) {
-    let (env, salts) =
-        build_redaction(&key(0xE2), &k.dh, &k.predicate, fields, 100).unwrap();
-    let rp = dpp::redaction::RedactionPredicate::parse(
-        &predicate_of(&env),
-    )
-    .unwrap();
+) -> (
+    Vec<u8>,
+    serde_json::Value,
+    dpp::redaction::RedactionPredicate,
+) {
+    let (env, salts) = build_redaction(&key(0xE2), &k.dh, &k.predicate, fields, 100).unwrap();
+    let rp = dpp::redaction::RedactionPredicate::parse(&predicate_of(&env)).unwrap();
     let _ = salts;
     (env, salts, rp)
 }
@@ -102,13 +102,6 @@ fn predicate_of(env_bytes: &[u8]) -> serde_json::Value {
     let stmt: serde_json::Value =
         serde_json::from_slice(&B64.decode(env["payload"].as_str().unwrap()).unwrap()).unwrap();
     stmt["predicate"].clone()
-}
-
-fn invalid(r: Result<Report, VerifyError>) -> bool {
-    match r {
-        Ok(rep) => !rep.valid,
-        Err(_) => true,
-    }
 }
 
 fn red_opts(k: &Kit) -> VerifyOptions {
@@ -137,7 +130,10 @@ fn conceal_reveal_roundtrip() {
     let blind = hex32(entry["blind_hex"].as_str().unwrap());
     let m = dpp::zk::value_scalar("top secret reason");
     let r = curve25519_dalek::scalar::Scalar::from_bytes_mod_order(blind);
-    assert_eq!(dpp::zk::commit(&m, &r), dpp::zk::decode_commitment(&rp.concealed[0].commitment).unwrap());
+    assert_eq!(
+        dpp::zk::commit(&m, &r),
+        dpp::zk::decode_commitment(&rp.concealed[0].commitment).unwrap()
+    );
     // Redaction verifies under its kind.
     let rp_path = k.dir.path().join("r.dpp.json");
     std::fs::write(&rp_path, &env).unwrap();
@@ -167,18 +163,33 @@ fn wrong_salt_breaks_binding() {
 #[test]
 fn dangling_and_duplicate_fields_refused() {
     let k = kit();
-    let r = build_redaction(&key(0xE2), &k.dh, &k.predicate, &["rejections[5].reason".to_string()], 1);
+    let r = build_redaction(
+        &key(0xE2),
+        &k.dh,
+        &k.predicate,
+        &["rejections[5].reason".to_string()],
+        1,
+    );
     assert!(r.is_err());
     let r = build_redaction(
         &key(0xE2),
         &k.dh,
         &k.predicate,
-        &["rejections[0].reason".to_string(), "rejections[0].reason".to_string()],
+        &[
+            "rejections[0].reason".to_string(),
+            "rejections[0].reason".to_string(),
+        ],
         1,
     );
     assert!(r.is_err());
     // Non-concealable field refused.
-    let r = build_redaction(&key(0xE2), &k.dh, &k.predicate, &["outcome.selected".to_string()], 1);
+    let r = build_redaction(
+        &key(0xE2),
+        &k.dh,
+        &k.predicate,
+        &["outcome.selected".to_string()],
+        1,
+    );
     assert!(r.is_err());
 }
 
@@ -190,9 +201,7 @@ fn redaction_predicate_strictness() {
         &curve25519_dalek::scalar::Scalar::from(1u64),
     );
     let ch = dpp::zk::encode_commitment(&c);
-    let entry = |f: &str| {
-        serde_json::json!({"field": f, "digest": "sha256:".to_string() + &"cd".repeat(32), "commitment": ch})
-    };
+    let entry = |f: &str| serde_json::json!({"field": f, "digest": "sha256:".to_string() + &"cd".repeat(32), "commitment": ch});
     let good = serde_json::json!({
         "decision_hash": "sha256:".to_string() + &"ab".repeat(32),
         "redactor": {"id": did_for_signing_key(&key(1)), "type": "ai"},
@@ -201,10 +210,12 @@ fn redaction_predicate_strictness() {
     });
     assert!(dpp::redaction::RedactionPredicate::parse(&good).is_ok());
     let mut dup = good.clone();
-    dup["concealed"] = serde_json::json!([entry("rejections[0].reason"), entry("rejections[0].reason")]);
+    dup["concealed"] =
+        serde_json::json!([entry("rejections[0].reason"), entry("rejections[0].reason")]);
     assert!(dpp::redaction::RedactionPredicate::parse(&dup).is_err());
     let mut unsorted = good.clone();
-    unsorted["concealed"] = serde_json::json!([entry("unresolved[0].note"), entry("rejections[0].reason")]);
+    unsorted["concealed"] =
+        serde_json::json!([entry("unresolved[0].note"), entry("rejections[0].reason")]);
     assert!(dpp::redaction::RedactionPredicate::parse(&unsorted).is_err());
 }
 
@@ -235,7 +246,13 @@ fn cli_conceal_requires_outputs() {
         .arg(k.art.join("P1.diff"))
         .args(["--reject"])
         .arg(k.art.join("P2.diff"))
-        .args(["--reason", "r", "--conceal", "rejections[0].reason", "--key"])
+        .args([
+            "--reason",
+            "r",
+            "--conceal",
+            "rejections[0].reason",
+            "--key",
+        ])
         .arg(k.dir.path().join("nokey"))
         .args(["--output", "o"])
         .output()
@@ -267,14 +284,26 @@ fn cli_full_disclosure_flow() {
         .arg(dir.join("d2.dpp.json"))
         .output()
         .unwrap();
-    assert_eq!(out.status.code(), Some(0), "stderr: {}", String::from_utf8_lossy(&out.stderr));
+    assert_eq!(
+        out.status.code(),
+        Some(0),
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
     // Salts file is owner-only and contains no plaintext.
     let salts_raw = std::fs::read(dir.join("salts.json")).unwrap();
     assert!(!String::from_utf8_lossy(&salts_raw).contains("cli secret"));
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
-        assert_eq!(std::fs::metadata(dir.join("salts.json")).unwrap().permissions().mode() & 0o777, 0o600);
+        assert_eq!(
+            std::fs::metadata(dir.join("salts.json"))
+                .unwrap()
+                .permissions()
+                .mode()
+                & 0o777,
+            0o600
+        );
     }
     // Disclose with reveal + opening proof, then verify.
     let out = Command::new(bin())
@@ -284,11 +313,22 @@ fn cli_full_disclosure_flow() {
         .arg(dir.join("salts.json"))
         .args(["--decision"])
         .arg(dir.join("d2.dpp.json"))
-        .args(["--reveal", "rejections[0].reason", "--prove-open", "rejections[0].reason", "--output"])
+        .args([
+            "--reveal",
+            "rejections[0].reason",
+            "--prove-open",
+            "rejections[0].reason",
+            "--output",
+        ])
         .arg(dir.join("package.json"))
         .output()
         .unwrap();
-    assert_eq!(out.status.code(), Some(0), "stderr: {}", String::from_utf8_lossy(&out.stderr));
+    assert_eq!(
+        out.status.code(),
+        Some(0),
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
     let out = Command::new(bin())
         .args(["verify"])
         .arg(dir.join("package.json"))
@@ -300,7 +340,12 @@ fn cli_full_disclosure_flow() {
         .arg(&k.art)
         .output()
         .unwrap();
-    assert_eq!(out.status.code(), Some(0), "stderr: {}", String::from_utf8_lossy(&out.stderr));
+    assert_eq!(
+        out.status.code(),
+        Some(0),
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
     assert!(String::from_utf8_lossy(&out.stderr).contains("[PASS] DPP Disclosure"));
 }
 
@@ -355,7 +400,12 @@ fn package_hides_unrevealed_plaintext() {
         .arg(&k.art)
         .output()
         .unwrap();
-    assert_eq!(out.status.code(), Some(0), "stderr: {}", String::from_utf8_lossy(&out.stderr));
+    assert_eq!(
+        out.status.code(),
+        Some(0),
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
 }
 
 #[test]
@@ -429,26 +479,36 @@ fn cross_attestation_equal_links_graph() {
     let fh = dpp::frame::frame_hash(&stmt["predicate"]).unwrap();
     let mk = |kk: SigningKey, sel: &str, rej: &str, parents: &[String]| {
         dpp::sign::build_decision(
-            &kk, &fh, &cands, &a(sel),
+            &kk,
+            &fh,
+            &cands,
+            &a(sel),
             &[dpp::sign::RejectionInput {
                 candidate_path: a(rej),
                 reason: "shared secret".into(),
                 evidence_paths: vec![],
             }],
-            &[], parents, "ai",
+            &[],
+            parents,
+            "ai",
         )
         .unwrap()
     };
     // Parent selects P2 (P1 rejected); child selects P1 (P2 rejected).
     let (pe, ph) = {
         let (e, h) = dpp::sign::build_decision(
-            &key(0xE2), &fh, &cands, &a("P2.diff"),
+            &key(0xE2),
+            &fh,
+            &cands,
+            &a("P2.diff"),
             &[dpp::sign::RejectionInput {
                 candidate_path: a("P1.diff"),
                 reason: "shared secret".into(),
                 evidence_paths: vec![],
             }],
-            &[], &[], "ai",
+            &[],
+            &[],
+            "ai",
         )
         .unwrap();
         (e, h)
@@ -462,12 +522,29 @@ fn cross_attestation_equal_links_graph() {
         let env: serde_json::Value = serde_json::from_slice(&raw).unwrap();
         let stmt: serde_json::Value =
             serde_json::from_slice(&B64.decode(env["payload"].as_str().unwrap()).unwrap()).unwrap();
-        (stmt["predicate"].clone(), dpp::decision::decision_hash(&stmt["predicate"]).unwrap())
+        (
+            stmt["predicate"].clone(),
+            dpp::decision::decision_hash(&stmt["predicate"]).unwrap(),
+        )
     };
     let (ppred, ph2) = dec_pred(&dir.join("parent.dpp.json"));
     let (cpred, ch2) = dec_pred(&dir.join("child.dpp.json"));
-    let (prenv, psalts) = dpp::sign::build_redaction(&key(0xE2), &ph2, &ppred, &["rejections[0].reason".to_string()], 5).unwrap();
-    let (crenv, csalts) = dpp::sign::build_redaction(&key(0xE3), &ch2, &cpred, &["rejections[0].reason".to_string()], 6).unwrap();
+    let (prenv, psalts) = dpp::sign::build_redaction(
+        &key(0xE2),
+        &ph2,
+        &ppred,
+        &["rejections[0].reason".to_string()],
+        5,
+    )
+    .unwrap();
+    let (crenv, csalts) = dpp::sign::build_redaction(
+        &key(0xE3),
+        &ch2,
+        &cpred,
+        &["rejections[0].reason".to_string()],
+        6,
+    )
+    .unwrap();
     std::fs::write(dir.join("pr.dpp.json"), &prenv).unwrap();
     std::fs::write(dir.join("cr.dpp.json"), &crenv).unwrap();
     let ps = dir.join("ps.json");
@@ -475,7 +552,7 @@ fn cross_attestation_equal_links_graph() {
     std::fs::write(&ps, serde_json::to_vec(&psalts).unwrap()).unwrap();
     std::fs::write(&cs, serde_json::to_vec(&csalts).unwrap()).unwrap();
     // Disclose child with cross equal proof to parent.
-    let left = format!("rejections[0].reason");
+    let left = "rejections[0].reason".to_string();
     let right = format!("{ph2}/rejections[0].reason");
     let out = Command::new(bin())
         .args(["disclose", "--redaction"])
@@ -496,7 +573,12 @@ fn cross_attestation_equal_links_graph() {
         .arg(dir.join("package.json"))
         .output()
         .unwrap();
-    assert_eq!(out.status.code(), Some(0), "stderr: {}", String::from_utf8_lossy(&out.stderr));
+    assert_eq!(
+        out.status.code(),
+        Some(0),
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
     let out = Command::new(bin())
         .args(["verify"])
         .arg(dir.join("package.json"))
@@ -510,14 +592,23 @@ fn cross_attestation_equal_links_graph() {
         .arg(&k.art)
         .output()
         .unwrap();
-    assert_eq!(out.status.code(), Some(0), "stderr: {}", String::from_utf8_lossy(&out.stderr));
+    assert_eq!(
+        out.status.code(),
+        Some(0),
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
 }
 
 #[test]
 fn golden_disclosure_fixtures() {
     let dir = tempfile::tempdir().unwrap();
     for f in ["policy.md", "P1.diff", "P2.diff"] {
-        std::fs::copy(Path::new("fixtures/disclosure/art").join(f), dir.path().join(f)).unwrap();
+        std::fs::copy(
+            Path::new("fixtures/disclosure/art").join(f),
+            dir.path().join(f),
+        )
+        .unwrap();
     }
     let g = |n: &str| Path::new("fixtures/disclosure").join(n);
     let mut cmd = Command::new(bin());
@@ -536,8 +627,7 @@ fn golden_disclosure_fixtures() {
         std::fs::read_to_string(g("verify-redaction.txt")).unwrap()
     );
     let mut cmd2 = Command::new(bin());
-    cmd2
-        .args(["verify"])
+    cmd2.args(["verify"])
         .arg(g("package.json"))
         .args(["--kind", "disclosure", "--decision"])
         .arg(g("decision.dpp.json"))
@@ -553,6 +643,8 @@ fn golden_disclosure_fixtures() {
     );
     // Kind mismatch: package is not a decision envelope.
     let mut cmd3 = Command::new(bin());
-    cmd3.args(["verify"]).arg(g("package.json")).args(["--kind", "decision"]);
+    cmd3.args(["verify"])
+        .arg(g("package.json"))
+        .args(["--kind", "decision"]);
     assert_eq!(cmd3.output().unwrap().status.code(), Some(1));
 }

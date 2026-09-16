@@ -1,6 +1,6 @@
 [package]
 name = "dpp"
-version = "0.1.0"
+version = "0.2.0"
 edition = "2021"
 license = "MIT"
 description = "DPP/1.2 reference implementation"
@@ -21,4 +21,6 @@ sha2 = "=0.10.8"
 thiserror = "=2.0.11"
 
 [dev-dependencies]
+clap_complete = "=4.5.3"
+clap_mangen = "=0.2.20"
 tempfile = "=3.15.0"

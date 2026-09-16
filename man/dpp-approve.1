@@ -1,0 +1,43 @@
+.ie \n(.g .ds Aq \(aq
+.el .ds Aq '
+.TH dpp-approve 1  "dpp reference implementation" "DPP Manual"
+.SH NAME
+dpp\-approve \- Sign an Approval attestation for a verified Decision
+.SH SYNOPSIS
+\fBdpp approve\fR [\fB\-\-decision\fR] [\fB\-\-frame\fR] [\fB\-\-parent\fR] [\fB\-\-artifacts\fR] [\fB\-\-result\fR] [\fB\-\-reason\fR] [\fB\-\-key\fR] [\fB\-\-actor\-type\fR] [\fB\-\-timestamp\fR] [\fB\-\-output\fR] [\fB\-h\fR|\fB\-\-help\fR] 
+.SH DESCRIPTION
+Sign an Approval attestation for a verified Decision
+.SH OPTIONS
+.TP
+\fB\-\-decision\fR=\fIDECISION\fR
+Decision attestation being approved/rejected
+.TP
+\fB\-\-frame\fR=\fIFRAME\fR
+Frames needed to verify the decision graph; repeatable
+.TP
+\fB\-\-parent\fR=\fIPARENT\fR
+Parent decisions needed to verify the graph; repeatable
+.TP
+\fB\-\-artifacts\fR=\fIARTIFACTS\fR
+Artifact directory (closed set when supplied)
+.TP
+\fB\-\-result\fR=\fIRESULT\fR
+Approval result: approved | rejected
+.TP
+\fB\-\-reason\fR=\fIREASON\fR
+Optional reason text
+.TP
+\fB\-\-key\fR=\fIKEY\fR
+Signing key
+.TP
+\fB\-\-actor\-type\fR=\fIactor\-type\fR [default: human]
+Actor type: human | ai | system
+.TP
+\fB\-\-timestamp\fR=\fITIMESTAMP\fR
+Unix timestamp override (default: now)
+.TP
+\fB\-\-output\fR=\fIOUTPUT\fR
+Output envelope path
+.TP
+\fB\-h\fR, \fB\-\-help\fR
+Print help

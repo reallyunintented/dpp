@@ -90,7 +90,10 @@ pub fn index_supplied(
         let node = verify_one(p)?;
         match node {
             IndexedNode::Frame(f) => {
-                frame_hash_sources.entry(f.frame_hash.clone()).or_default().push(p.clone());
+                frame_hash_sources
+                    .entry(f.frame_hash.clone())
+                    .or_default()
+                    .push(p.clone());
                 // Byte-identical repeated files dedupe: same hash from different
                 // files is equivalent; warn. Genuinely different predicates
                 // cannot share a content hash (SHA-256), so same-hash entries
@@ -150,6 +153,7 @@ pub enum IndexedNode {
 
 /// DFS cycle detection over the decision graph. `visiting` spans both node
 /// types (PLAN §3.6); frames have no outgoing edges but are tracked anyway.
+#[derive(Default)]
 pub struct Dfs {
     pub visiting: HashSet<String>,
     pub visited: HashSet<String>,
@@ -173,10 +177,14 @@ impl Dfs {
             return Err(VerifyError::ResourceLimitError("graph too large".into()));
         }
         if self.depth > MAX_PARENT_DEPTH {
-            return Err(VerifyError::ResourceLimitError("parent depth exceeded".into()));
+            return Err(VerifyError::ResourceLimitError(
+                "parent depth exceeded".into(),
+            ));
         }
         if !self.visiting.insert(hash.to_string()) {
-            return Err(VerifyError::ParentGraphError(format!("parent cycle at {hash}")));
+            return Err(VerifyError::ParentGraphError(format!(
+                "parent cycle at {hash}"
+            )));
         }
         self.depth += 1;
         Ok(())

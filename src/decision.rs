@@ -121,7 +121,9 @@ impl DecisionPredicate {
                     return Err(VerifyError::SchemaError("bad rejection candidate".into()));
                 }
                 if r.reason.is_empty() {
-                    return Err(VerifyError::SchemaError("rejection reason must be non-empty".into()));
+                    return Err(VerifyError::SchemaError(
+                        "rejection reason must be non-empty".into(),
+                    ));
                 }
                 if !seen.insert(&r.candidate) {
                     return Err(VerifyError::CandidateAccountingError(format!(
@@ -141,7 +143,9 @@ impl DecisionPredicate {
                 let mut eset = HashSet::new();
                 for e in &ev {
                     if !is_digest_str(e) {
-                        return Err(VerifyError::SchemaError(format!("bad evidence digest: {e}")));
+                        return Err(VerifyError::SchemaError(format!(
+                            "bad evidence digest: {e}"
+                        )));
                     }
                     if !eset.insert(e) {
                         return Err(VerifyError::SchemaError(format!(
@@ -177,7 +181,13 @@ impl DecisionPredicate {
         if let Some(evals) = &self.evaluations {
             let v: Vec<(&str, &str, &str)> = evals
                 .iter()
-                .map(|e| (e.candidate.as_str(), e.operation.as_str(), e.result.as_str()))
+                .map(|e| {
+                    (
+                        e.candidate.as_str(),
+                        e.operation.as_str(),
+                        e.result.as_str(),
+                    )
+                })
                 .collect();
             let mut s = v.clone();
             s.sort();
@@ -192,13 +202,17 @@ impl DecisionPredicate {
                     return Err(VerifyError::SchemaError("bad evaluation candidate".into()));
                 }
                 if e.operation.is_empty() {
-                    return Err(VerifyError::SchemaError("evaluation operation non-empty".into()));
+                    return Err(VerifyError::SchemaError(
+                        "evaluation operation non-empty".into(),
+                    ));
                 }
                 if !is_digest_str(&e.result) {
                     return Err(VerifyError::SchemaError("bad evaluation result".into()));
                 }
                 if !seen.insert((e.candidate.clone(), e.operation.clone(), e.result.clone())) {
-                    return Err(VerifyError::SchemaError("duplicate evaluation tuple".into()));
+                    return Err(VerifyError::SchemaError(
+                        "duplicate evaluation tuple".into(),
+                    ));
                 }
             }
         }
@@ -262,7 +276,10 @@ impl DecisionPredicate {
     }
 
     /// Full accounting against the bound Frame candidate set.
-    pub fn check_accounting(&self, frame_candidates: &HashSet<String>) -> Result<Counts, VerifyError> {
+    pub fn check_accounting(
+        &self,
+        frame_candidates: &HashSet<String>,
+    ) -> Result<Counts, VerifyError> {
         let mut rejected: HashMap<&str, usize> = HashMap::new();
         for r in self.rejections.as_deref().unwrap_or(&[]) {
             *rejected.entry(r.candidate.as_str()).or_default() += 1;
@@ -316,7 +333,9 @@ impl DecisionPredicate {
             )));
         }
         if buckets.len() != frame_candidates.len() {
-            return Err(VerifyError::CandidateAccountingError("accounting mismatch".into()));
+            return Err(VerifyError::CandidateAccountingError(
+                "accounting mismatch".into(),
+            ));
         }
         Ok(Counts {
             candidates: frame_candidates.len(),

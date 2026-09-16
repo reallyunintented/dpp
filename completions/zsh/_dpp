@@ -1,0 +1,630 @@
+#compdef dpp
+
+autoload -U is-at-least
+
+_dpp() {
+    typeset -A opt_args
+    typeset -a _arguments_options
+    local ret=1
+
+    if is-at-least 5.2; then
+        _arguments_options=(-s -S -C)
+    else
+        _arguments_options=(-s -C)
+    fi
+
+    local context curcontext="$curcontext" state line
+    _arguments "${_arguments_options[@]}" \
+'-h[Print help]' \
+'--help[Print help]' \
+'-V[Print version]' \
+'--version[Print version]' \
+":: :_dpp_commands" \
+"*::: :->dpp" \
+&& ret=0
+    case $state in
+    (dpp)
+        words=($line[1] "${words[@]}")
+        (( CURRENT += 1 ))
+        curcontext="${curcontext%:*:*}:dpp-command-$line[1]:"
+        case $line[1] in
+            (verify)
+_arguments "${_arguments_options[@]}" \
+'--kind=[Semantic validation profile\: frame | decision | approval | endorsement | counterfactual | redaction | witness | disclosure. Disclosure packages are verified by a dedicated handler (required)]:KIND: ' \
+'*--frame=[Root frame (decision) / dependency frames; repeatable]:FRAME:_files' \
+'*--frame-context=[Ancestor frame dependencies; repeatable]:frame-context:_files' \
+'*--parent=[Parent decision referents; repeatable]:PARENT:_files' \
+'--decision=[Referenced decision (approval verification)]:DECISION:_files' \
+'--artifacts=[Artifact directory (closed set when supplied)]:ARTIFACTS:_files' \
+'--log=[Transparency log file (for --kind witness)]:LOG:_files' \
+'--format=[Output format\: text | json]:FORMAT: ' \
+'-h[Print help]' \
+'--help[Print help]' \
+':file -- Attestation file to verify:_files' \
+&& ret=0
+;;
+(frame)
+_arguments "${_arguments_options[@]}" \
+'--policy=[Policy/context file to hash]:POLICY:_files' \
+'*--input=[Input file(s) to hash; repeatable]:INPUT:_files' \
+'*--candidate=[Candidate file(s) to hash; repeatable, at least one required]:CANDIDATE:_files' \
+'--key=[Signing key (raw seed, hex seed, or PKCS#8 PEM)]:KEY:_files' \
+'--authority-type=[Authority type\: system | ai | human]:authority-type: ' \
+'--timestamp=[Unix timestamp override (default\: now)]:TIMESTAMP: ' \
+'--output=[Output envelope path]:OUTPUT:_files' \
+'-h[Print help]' \
+'--help[Print help]' \
+&& ret=0
+;;
+(approve)
+_arguments "${_arguments_options[@]}" \
+'--decision=[Decision attestation being approved/rejected]:DECISION:_files' \
+'*--frame=[Frames needed to verify the decision graph; repeatable]:FRAME:_files' \
+'*--parent=[Parent decisions needed to verify the graph; repeatable]:PARENT:_files' \
+'--artifacts=[Artifact directory (closed set when supplied)]:ARTIFACTS:_files' \
+'--result=[Approval result\: approved | rejected]:RESULT: ' \
+'--reason=[Optional reason text]:REASON: ' \
+'--key=[Signing key]:KEY:_files' \
+'--actor-type=[Actor type\: human | ai | system]:actor-type: ' \
+'--timestamp=[Unix timestamp override (default\: now)]:TIMESTAMP: ' \
+'--output=[Output envelope path]:OUTPUT:_files' \
+'-h[Print help]' \
+'--help[Print help]' \
+&& ret=0
+;;
+(keygen)
+_arguments "${_arguments_options[@]}" \
+'--output=[Output key path (PKCS#8 PEM, owner-only permissions)]:OUTPUT:_files' \
+'--seed-hex=[Deterministic 64-hex seed (for fixtures); default\: random]:seed-hex: ' \
+'--type=[Key type; only ed25519 is supported]:TYPE: ' \
+'--encrypt[Encrypt the PEM with a passphrase (prompted, no echo)]' \
+'-h[Print help]' \
+'--help[Print help]' \
+&& ret=0
+;;
+(policy)
+_arguments "${_arguments_options[@]}" \
+'--decision=[Decision attestation to evaluate policy over]:DECISION:_files' \
+'*--frame=[Frames needed to verify the decision graph; repeatable]:FRAME:_files' \
+'*--parent=[Parent decisions needed to verify the graph; repeatable]:PARENT:_files' \
+'--artifacts=[Artifact directory (closed set when supplied)]:ARTIFACTS:_files' \
+'--policy=[Policy document (dpp-policy/1.0 JSON)]:POLICY:_files' \
+'*--approval=[Approval attestations; repeatable. Required iff the policy demands human approval or quorum]:APPROVAL:_files' \
+'*--endorsement=[Endorsement attestations for endorsement quorum; repeatable]:ENDORSEMENT:_files' \
+'--transparency-log=[Transparency log for the transparency-inclusion rule]:transparency-log:_files' \
+'--format=[Output format\: text | json]:FORMAT: ' \
+'-h[Print help]' \
+'--help[Print help]' \
+&& ret=0
+;;
+(transparency)
+_arguments "${_arguments_options[@]}" \
+'-h[Print help]' \
+'--help[Print help]' \
+":: :_dpp__transparency_commands" \
+"*::: :->transparency" \
+&& ret=0
+
+    case $state in
+    (transparency)
+        words=($line[1] "${words[@]}")
+        (( CURRENT += 1 ))
+        curcontext="${curcontext%:*:*}:dpp-transparency-command-$line[1]:"
+        case $line[1] in
+            (anchor)
+_arguments "${_arguments_options[@]}" \
+'--log=[Transparency log file (created if absent)]:LOG:_files' \
+'--attestation=[Attestation file whose content hash is anchored (kind inferred)]:ATTESTATION:_files' \
+'--hash=[Raw content hash to anchor (exactly one of --attestation/--hash)]:HASH: ' \
+'--kind=[Entry kind; required with --hash, inferred from --attestation]:KIND: ' \
+'--timestamp=[Unix timestamp override (default\: now)]:TIMESTAMP: ' \
+'-h[Print help]' \
+'--help[Print help]' \
+&& ret=0
+;;
+(prove)
+_arguments "${_arguments_options[@]}" \
+'--log=[Transparency log file]:LOG:_files' \
+'--hash=[Anchored content hash]:HASH: ' \
+'--output=[Output proof path]:OUTPUT:_files' \
+'-h[Print help]' \
+'--help[Print help]' \
+&& ret=0
+;;
+(verify)
+_arguments "${_arguments_options[@]}" \
+'--log=[Transparency log file]:LOG:_files' \
+'--hash=[Content hash to check]:HASH: ' \
+'--proof=[Proof document (regenerate after further appends)]:PROOF:_files' \
+'-h[Print help]' \
+'--help[Print help]' \
+&& ret=0
+;;
+(root)
+_arguments "${_arguments_options[@]}" \
+'--log=[Transparency log file]:LOG:_files' \
+'-h[Print help]' \
+'--help[Print help]' \
+&& ret=0
+;;
+(consistency)
+_arguments "${_arguments_options[@]}" \
+'--log=[Transparency log file]:LOG:_files' \
+'--old-root=[Previously observed root (sha256\:<hex>)]:old-root: ' \
+'--old-size=[Previously observed size]:old-size: ' \
+'--output=[Emit the proof here (without --proof)]:OUTPUT:_files' \
+'--proof=[Verify this proof document (with --proof)]:PROOF:_files' \
+'-h[Print help]' \
+'--help[Print help]' \
+&& ret=0
+;;
+(help)
+_arguments "${_arguments_options[@]}" \
+":: :_dpp__transparency__help_commands" \
+"*::: :->help" \
+&& ret=0
+
+    case $state in
+    (help)
+        words=($line[1] "${words[@]}")
+        (( CURRENT += 1 ))
+        curcontext="${curcontext%:*:*}:dpp-transparency-help-command-$line[1]:"
+        case $line[1] in
+            (anchor)
+_arguments "${_arguments_options[@]}" \
+&& ret=0
+;;
+(prove)
+_arguments "${_arguments_options[@]}" \
+&& ret=0
+;;
+(verify)
+_arguments "${_arguments_options[@]}" \
+&& ret=0
+;;
+(root)
+_arguments "${_arguments_options[@]}" \
+&& ret=0
+;;
+(consistency)
+_arguments "${_arguments_options[@]}" \
+&& ret=0
+;;
+(help)
+_arguments "${_arguments_options[@]}" \
+&& ret=0
+;;
+        esac
+    ;;
+esac
+;;
+        esac
+    ;;
+esac
+;;
+(frame-propose)
+_arguments "${_arguments_options[@]}" \
+'--policy=[Policy/context file to hash]:POLICY:_files' \
+'*--input=[Input file(s) to hash; repeatable]:INPUT:_files' \
+'*--candidate=[Candidate file(s) to hash; repeatable, at least one required]:CANDIDATE:_files' \
+'--authority-did=[DID of the external authority asked to sign]:authority-did: ' \
+'--authority-type=[Authority type\: system | ai | human]:authority-type: ' \
+'--timestamp=[Unix timestamp override (default\: now)]:TIMESTAMP: ' \
+'--output=[Output manifest path]:OUTPUT:_files' \
+'-h[Print help]' \
+'--help[Print help]' \
+&& ret=0
+;;
+(frame-sign)
+_arguments "${_arguments_options[@]}" \
+'--manifest=[Manifest file to sign]:MANIFEST:_files' \
+'--key=[Signing key; must derive to the manifest'\''s authority DID]:KEY:_files' \
+'--artifacts=[Artifact directory for closed re-hash comparison (optional)]:ARTIFACTS:_files' \
+'--output=[Output envelope path]:OUTPUT:_files' \
+'-h[Print help]' \
+'--help[Print help]' \
+&& ret=0
+;;
+(endorse)
+_arguments "${_arguments_options[@]}" \
+'--frame=[Frame attestation being countersigned]:FRAME:_files' \
+'--artifacts=[Artifact directory (closed set when supplied)]:ARTIFACTS:_files' \
+'--statement=[Optional non-empty agreement statement]:STATEMENT: ' \
+'--key=[Signing (endorser) key]:KEY:_files' \
+'--endorser-type=[Endorser type\: human | ai | system]:endorser-type: ' \
+'--timestamp=[Unix timestamp override (default\: now)]:TIMESTAMP: ' \
+'--output=[Output envelope path]:OUTPUT:_files' \
+'-h[Print help]' \
+'--help[Print help]' \
+&& ret=0
+;;
+(witness-cosign)
+_arguments "${_arguments_options[@]}" \
+'--log=[Transparency log file]:LOG:_files' \
+'--key=[Witness signing key]:KEY:_files' \
+'--statement=[Optional non-empty statement]:STATEMENT: ' \
+'--timestamp=[Unix timestamp override (default\: now)]:TIMESTAMP: ' \
+'--output=[Output envelope path]:OUTPUT:_files' \
+'-h[Print help]' \
+'--help[Print help]' \
+&& ret=0
+;;
+(disclose)
+_arguments "${_arguments_options[@]}" \
+'--redaction=[Redaction attestation envelope]:REDACTION:_files' \
+'*--salts=[Holder salts file(s); first is the redaction'\''s own]:SALTS:_files' \
+'--decision=[Decision file carrying the concealed values (own side)]:DECISION:_files' \
+'*--linked=[Linked redaction envelopes for cross-attestation proofs]:LINKED:_files' \
+'*--linked-salts=[Salts files for linked redactions (positional with --linked)]:linked-salts:_files' \
+'*--linked-decision=[Decision files for linked redactions (positional with --linked)]:linked-decision:_files' \
+'*--reveal=[Fields to reveal (repeatable)]:REVEAL: ' \
+'*--prove-open=[Opening proofs for concealed fields (repeatable)]:prove-open: ' \
+'*--dleq=[Equality proofs \`A=B\`; each side \`field\` (own) or \`dh/field\` (linked)]:DLEQ: ' \
+'--output=[Output package path]:OUTPUT:_files' \
+'-h[Print help]' \
+'--help[Print help]' \
+&& ret=0
+;;
+(help)
+_arguments "${_arguments_options[@]}" \
+":: :_dpp__help_commands" \
+"*::: :->help" \
+&& ret=0
+
+    case $state in
+    (help)
+        words=($line[1] "${words[@]}")
+        (( CURRENT += 1 ))
+        curcontext="${curcontext%:*:*}:dpp-help-command-$line[1]:"
+        case $line[1] in
+            (verify)
+_arguments "${_arguments_options[@]}" \
+&& ret=0
+;;
+(frame)
+_arguments "${_arguments_options[@]}" \
+&& ret=0
+;;
+(approve)
+_arguments "${_arguments_options[@]}" \
+&& ret=0
+;;
+(keygen)
+_arguments "${_arguments_options[@]}" \
+&& ret=0
+;;
+(policy)
+_arguments "${_arguments_options[@]}" \
+&& ret=0
+;;
+(transparency)
+_arguments "${_arguments_options[@]}" \
+":: :_dpp__help__transparency_commands" \
+"*::: :->transparency" \
+&& ret=0
+
+    case $state in
+    (transparency)
+        words=($line[1] "${words[@]}")
+        (( CURRENT += 1 ))
+        curcontext="${curcontext%:*:*}:dpp-help-transparency-command-$line[1]:"
+        case $line[1] in
+            (anchor)
+_arguments "${_arguments_options[@]}" \
+&& ret=0
+;;
+(prove)
+_arguments "${_arguments_options[@]}" \
+&& ret=0
+;;
+(verify)
+_arguments "${_arguments_options[@]}" \
+&& ret=0
+;;
+(root)
+_arguments "${_arguments_options[@]}" \
+&& ret=0
+;;
+(consistency)
+_arguments "${_arguments_options[@]}" \
+&& ret=0
+;;
+        esac
+    ;;
+esac
+;;
+(frame-propose)
+_arguments "${_arguments_options[@]}" \
+&& ret=0
+;;
+(frame-sign)
+_arguments "${_arguments_options[@]}" \
+&& ret=0
+;;
+(endorse)
+_arguments "${_arguments_options[@]}" \
+&& ret=0
+;;
+(witness-cosign)
+_arguments "${_arguments_options[@]}" \
+&& ret=0
+;;
+(disclose)
+_arguments "${_arguments_options[@]}" \
+&& ret=0
+;;
+(help)
+_arguments "${_arguments_options[@]}" \
+&& ret=0
+;;
+        esac
+    ;;
+esac
+;;
+        esac
+    ;;
+esac
+}
+
+(( $+functions[_dpp_commands] )) ||
+_dpp_commands() {
+    local commands; commands=(
+'verify:Verify an attestation' \
+'frame:Create a signed Frame attestation from local files' \
+'approve:Sign an Approval attestation for a verified Decision' \
+'keygen:Generate an Ed25519 signing key (PKCS#8 PEM)' \
+'policy:Evaluate an organizational policy over a verified Decision' \
+'transparency:Anchor attestation hashes in a local transparency log' \
+'frame-propose:Propose a Frame for an external authority to sign (no keys needed)' \
+'frame-sign:Sign a proposed Frame manifest as the named authority' \
+'endorse:Countersign agreement with an exact Frame hash' \
+'witness-cosign:Witness a transparency log state (root + size)' \
+'disclose:Build a disclosure package from a redaction attestation + salts' \
+'help:Print this message or the help of the given subcommand(s)' \
+    )
+    _describe -t commands 'dpp commands' commands "$@"
+}
+(( $+functions[_dpp__help__transparency__anchor_commands] )) ||
+_dpp__help__transparency__anchor_commands() {
+    local commands; commands=()
+    _describe -t commands 'dpp help transparency anchor commands' commands "$@"
+}
+(( $+functions[_dpp__transparency__anchor_commands] )) ||
+_dpp__transparency__anchor_commands() {
+    local commands; commands=()
+    _describe -t commands 'dpp transparency anchor commands' commands "$@"
+}
+(( $+functions[_dpp__transparency__help__anchor_commands] )) ||
+_dpp__transparency__help__anchor_commands() {
+    local commands; commands=()
+    _describe -t commands 'dpp transparency help anchor commands' commands "$@"
+}
+(( $+functions[_dpp__approve_commands] )) ||
+_dpp__approve_commands() {
+    local commands; commands=()
+    _describe -t commands 'dpp approve commands' commands "$@"
+}
+(( $+functions[_dpp__help__approve_commands] )) ||
+_dpp__help__approve_commands() {
+    local commands; commands=()
+    _describe -t commands 'dpp help approve commands' commands "$@"
+}
+(( $+functions[_dpp__help__transparency__consistency_commands] )) ||
+_dpp__help__transparency__consistency_commands() {
+    local commands; commands=()
+    _describe -t commands 'dpp help transparency consistency commands' commands "$@"
+}
+(( $+functions[_dpp__transparency__consistency_commands] )) ||
+_dpp__transparency__consistency_commands() {
+    local commands; commands=()
+    _describe -t commands 'dpp transparency consistency commands' commands "$@"
+}
+(( $+functions[_dpp__transparency__help__consistency_commands] )) ||
+_dpp__transparency__help__consistency_commands() {
+    local commands; commands=()
+    _describe -t commands 'dpp transparency help consistency commands' commands "$@"
+}
+(( $+functions[_dpp__disclose_commands] )) ||
+_dpp__disclose_commands() {
+    local commands; commands=()
+    _describe -t commands 'dpp disclose commands' commands "$@"
+}
+(( $+functions[_dpp__help__disclose_commands] )) ||
+_dpp__help__disclose_commands() {
+    local commands; commands=()
+    _describe -t commands 'dpp help disclose commands' commands "$@"
+}
+(( $+functions[_dpp__endorse_commands] )) ||
+_dpp__endorse_commands() {
+    local commands; commands=()
+    _describe -t commands 'dpp endorse commands' commands "$@"
+}
+(( $+functions[_dpp__help__endorse_commands] )) ||
+_dpp__help__endorse_commands() {
+    local commands; commands=()
+    _describe -t commands 'dpp help endorse commands' commands "$@"
+}
+(( $+functions[_dpp__frame_commands] )) ||
+_dpp__frame_commands() {
+    local commands; commands=()
+    _describe -t commands 'dpp frame commands' commands "$@"
+}
+(( $+functions[_dpp__help__frame_commands] )) ||
+_dpp__help__frame_commands() {
+    local commands; commands=()
+    _describe -t commands 'dpp help frame commands' commands "$@"
+}
+(( $+functions[_dpp__frame-propose_commands] )) ||
+_dpp__frame-propose_commands() {
+    local commands; commands=()
+    _describe -t commands 'dpp frame-propose commands' commands "$@"
+}
+(( $+functions[_dpp__help__frame-propose_commands] )) ||
+_dpp__help__frame-propose_commands() {
+    local commands; commands=()
+    _describe -t commands 'dpp help frame-propose commands' commands "$@"
+}
+(( $+functions[_dpp__frame-sign_commands] )) ||
+_dpp__frame-sign_commands() {
+    local commands; commands=()
+    _describe -t commands 'dpp frame-sign commands' commands "$@"
+}
+(( $+functions[_dpp__help__frame-sign_commands] )) ||
+_dpp__help__frame-sign_commands() {
+    local commands; commands=()
+    _describe -t commands 'dpp help frame-sign commands' commands "$@"
+}
+(( $+functions[_dpp__help_commands] )) ||
+_dpp__help_commands() {
+    local commands; commands=(
+'verify:Verify an attestation' \
+'frame:Create a signed Frame attestation from local files' \
+'approve:Sign an Approval attestation for a verified Decision' \
+'keygen:Generate an Ed25519 signing key (PKCS#8 PEM)' \
+'policy:Evaluate an organizational policy over a verified Decision' \
+'transparency:Anchor attestation hashes in a local transparency log' \
+'frame-propose:Propose a Frame for an external authority to sign (no keys needed)' \
+'frame-sign:Sign a proposed Frame manifest as the named authority' \
+'endorse:Countersign agreement with an exact Frame hash' \
+'witness-cosign:Witness a transparency log state (root + size)' \
+'disclose:Build a disclosure package from a redaction attestation + salts' \
+'help:Print this message or the help of the given subcommand(s)' \
+    )
+    _describe -t commands 'dpp help commands' commands "$@"
+}
+(( $+functions[_dpp__help__help_commands] )) ||
+_dpp__help__help_commands() {
+    local commands; commands=()
+    _describe -t commands 'dpp help help commands' commands "$@"
+}
+(( $+functions[_dpp__transparency__help_commands] )) ||
+_dpp__transparency__help_commands() {
+    local commands; commands=(
+'anchor:Append an attestation content hash to the log' \
+'prove:Emit an inclusion proof for an anchored hash' \
+'verify:Check a hash is included (optionally against a proof document)' \
+'root:Print the current log root and size' \
+'consistency:Prove or verify that an old log state prefixes the current log' \
+'help:Print this message or the help of the given subcommand(s)' \
+    )
+    _describe -t commands 'dpp transparency help commands' commands "$@"
+}
+(( $+functions[_dpp__transparency__help__help_commands] )) ||
+_dpp__transparency__help__help_commands() {
+    local commands; commands=()
+    _describe -t commands 'dpp transparency help help commands' commands "$@"
+}
+(( $+functions[_dpp__help__keygen_commands] )) ||
+_dpp__help__keygen_commands() {
+    local commands; commands=()
+    _describe -t commands 'dpp help keygen commands' commands "$@"
+}
+(( $+functions[_dpp__keygen_commands] )) ||
+_dpp__keygen_commands() {
+    local commands; commands=()
+    _describe -t commands 'dpp keygen commands' commands "$@"
+}
+(( $+functions[_dpp__help__policy_commands] )) ||
+_dpp__help__policy_commands() {
+    local commands; commands=()
+    _describe -t commands 'dpp help policy commands' commands "$@"
+}
+(( $+functions[_dpp__policy_commands] )) ||
+_dpp__policy_commands() {
+    local commands; commands=()
+    _describe -t commands 'dpp policy commands' commands "$@"
+}
+(( $+functions[_dpp__help__transparency__prove_commands] )) ||
+_dpp__help__transparency__prove_commands() {
+    local commands; commands=()
+    _describe -t commands 'dpp help transparency prove commands' commands "$@"
+}
+(( $+functions[_dpp__transparency__help__prove_commands] )) ||
+_dpp__transparency__help__prove_commands() {
+    local commands; commands=()
+    _describe -t commands 'dpp transparency help prove commands' commands "$@"
+}
+(( $+functions[_dpp__transparency__prove_commands] )) ||
+_dpp__transparency__prove_commands() {
+    local commands; commands=()
+    _describe -t commands 'dpp transparency prove commands' commands "$@"
+}
+(( $+functions[_dpp__help__transparency__root_commands] )) ||
+_dpp__help__transparency__root_commands() {
+    local commands; commands=()
+    _describe -t commands 'dpp help transparency root commands' commands "$@"
+}
+(( $+functions[_dpp__transparency__help__root_commands] )) ||
+_dpp__transparency__help__root_commands() {
+    local commands; commands=()
+    _describe -t commands 'dpp transparency help root commands' commands "$@"
+}
+(( $+functions[_dpp__transparency__root_commands] )) ||
+_dpp__transparency__root_commands() {
+    local commands; commands=()
+    _describe -t commands 'dpp transparency root commands' commands "$@"
+}
+(( $+functions[_dpp__help__transparency_commands] )) ||
+_dpp__help__transparency_commands() {
+    local commands; commands=(
+'anchor:Append an attestation content hash to the log' \
+'prove:Emit an inclusion proof for an anchored hash' \
+'verify:Check a hash is included (optionally against a proof document)' \
+'root:Print the current log root and size' \
+'consistency:Prove or verify that an old log state prefixes the current log' \
+    )
+    _describe -t commands 'dpp help transparency commands' commands "$@"
+}
+(( $+functions[_dpp__transparency_commands] )) ||
+_dpp__transparency_commands() {
+    local commands; commands=(
+'anchor:Append an attestation content hash to the log' \
+'prove:Emit an inclusion proof for an anchored hash' \
+'verify:Check a hash is included (optionally against a proof document)' \
+'root:Print the current log root and size' \
+'consistency:Prove or verify that an old log state prefixes the current log' \
+'help:Print this message or the help of the given subcommand(s)' \
+    )
+    _describe -t commands 'dpp transparency commands' commands "$@"
+}
+(( $+functions[_dpp__help__transparency__verify_commands] )) ||
+_dpp__help__transparency__verify_commands() {
+    local commands; commands=()
+    _describe -t commands 'dpp help transparency verify commands' commands "$@"
+}
+(( $+functions[_dpp__help__verify_commands] )) ||
+_dpp__help__verify_commands() {
+    local commands; commands=()
+    _describe -t commands 'dpp help verify commands' commands "$@"
+}
+(( $+functions[_dpp__transparency__help__verify_commands] )) ||
+_dpp__transparency__help__verify_commands() {
+    local commands; commands=()
+    _describe -t commands 'dpp transparency help verify commands' commands "$@"
+}
+(( $+functions[_dpp__transparency__verify_commands] )) ||
+_dpp__transparency__verify_commands() {
+    local commands; commands=()
+    _describe -t commands 'dpp transparency verify commands' commands "$@"
+}
+(( $+functions[_dpp__verify_commands] )) ||
+_dpp__verify_commands() {
+    local commands; commands=()
+    _describe -t commands 'dpp verify commands' commands "$@"
+}
+(( $+functions[_dpp__help__witness-cosign_commands] )) ||
+_dpp__help__witness-cosign_commands() {
+    local commands; commands=()
+    _describe -t commands 'dpp help witness-cosign commands' commands "$@"
+}
+(( $+functions[_dpp__witness-cosign_commands] )) ||
+_dpp__witness-cosign_commands() {
+    local commands; commands=()
+    _describe -t commands 'dpp witness-cosign commands' commands "$@"
+}
+
+if [ "$funcstack[1]" = "_dpp" ]; then
+    _dpp "$@"
+else
+    compdef _dpp dpp
+fi

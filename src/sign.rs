@@ -65,7 +65,9 @@ pub fn load_signing_key(path: &std::path::Path) -> Result<SigningKey, VerifyErro
 pub fn read_passphrase() -> Result<String, VerifyError> {
     if let Ok(p) = std::env::var("DPP_KEY_PASSPHRASE") {
         if p.is_empty() {
-            return Err(VerifyError::ParseError("DPP_KEY_PASSPHRASE is empty".into()));
+            return Err(VerifyError::ParseError(
+                "DPP_KEY_PASSPHRASE is empty".into(),
+            ));
         }
         eprintln!(
             "[WARN] Passphrase loaded from environment; consider removing DPP_KEY_PASSPHRASE after use."
@@ -79,22 +81,39 @@ pub fn read_passphrase() -> Result<String, VerifyError> {
             .read(true)
             .write(true)
             .open("/dev/tty")
-            .map_err(|_| VerifyError::ParseError("no TTY for passphrase prompt (set DPP_KEY_PASSPHRASE for non-interactive use)".into()))?;
+            .map_err(|_| {
+                VerifyError::ParseError(
+                    "no TTY for passphrase prompt (set DPP_KEY_PASSPHRASE for non-interactive use)"
+                        .into(),
+                )
+            })?;
         write!(tty, "Passphrase: ").ok();
         tty.flush().ok();
-        let _ = std::process::Command::new("stty").arg("-echo").stdin(tty.try_clone().map_err(|_| VerifyError::ParseError("tty".into()))?).status();
+        let _ = std::process::Command::new("stty")
+            .arg("-echo")
+            .stdin(
+                tty.try_clone()
+                    .map_err(|_| VerifyError::ParseError("tty".into()))?,
+            )
+            .status();
         let mut line = String::new();
         use std::io::BufRead;
-        let mut reader = std::io::BufReader::new(tty.try_clone().map_err(|_| VerifyError::ParseError("tty".into()))?);
+        let mut reader = std::io::BufReader::new(
+            tty.try_clone()
+                .map_err(|_| VerifyError::ParseError("tty".into()))?,
+        );
         let r = reader.read_line(&mut line);
-        let _ = std::process::Command::new("stty").arg("echo").stdin(tty).status();
+        let _ = std::process::Command::new("stty")
+            .arg("echo")
+            .stdin(tty)
+            .status();
         eprintln!();
         r.map_err(|e| VerifyError::ParseError(format!("passphrase read: {e}")))?;
         let pass = line.trim_end_matches(&['\n', '\r'][..]).to_string();
         if pass.is_empty() {
             return Err(VerifyError::ParseError("empty passphrase".into()));
         }
-        return Ok(pass);
+        Ok(pass)
     }
     #[cfg(not(unix))]
     {
@@ -136,7 +155,9 @@ pub fn generate_key(seed_hex: Option<&str>) -> Result<SigningKey, VerifyError> {
     if let Some(hex) = seed_hex {
         let t = hex.trim();
         if t.len() != 64 || !t.bytes().all(|b| b.is_ascii_hexdigit()) {
-            return Err(VerifyError::ParseError("--seed-hex must be 64 hex chars".into()));
+            return Err(VerifyError::ParseError(
+                "--seed-hex must be 64 hex chars".into(),
+            ));
         }
         let mut arr = [0u8; 32];
         for i in 0..32 {
@@ -199,11 +220,7 @@ pub fn sign_statement_bytes(
     ))
 }
 
-pub fn build_statement(
-    predicate_type: &str,
-    subject: Value,
-    mut predicate: Value,
-) -> Value {
+pub fn build_statement(predicate_type: &str, subject: Value, mut predicate: Value) -> Value {
     sort_predicate_arrays(&mut predicate);
     json!({
         "_type": "https://in-toto.io/Statement/v1",
@@ -219,7 +236,10 @@ fn json_key(v: &Value) -> String {
 
 fn sort_str_array(v: &mut Value) {
     if let Some(arr) = v.as_array_mut() {
-        let mut strs: Vec<String> = arr.iter().filter_map(|x| x.as_str().map(str::to_string)).collect();
+        let mut strs: Vec<String> = arr
+            .iter()
+            .filter_map(|x| x.as_str().map(str::to_string))
+            .collect();
         strs.sort();
         *arr = strs.into_iter().map(Value::String).collect();
     }
@@ -231,13 +251,22 @@ pub fn sort_predicate_arrays(predicate: &mut Value) {
         Some(o) => o,
         None => return,
     };
-    for k in ["input_set", "candidate_set", "parent_decisions", "supporting_evidence"] {
+    for k in [
+        "input_set",
+        "candidate_set",
+        "parent_decisions",
+        "supporting_evidence",
+    ] {
         if let Some(v) = obj.get_mut(k) {
             sort_str_array(v);
         }
     }
     if let Some(rej) = obj.get_mut("rejections").and_then(Value::as_array_mut) {
-        rej.sort_by(|a, b| json_key(&a.get("candidate").cloned().unwrap_or(Value::Null)).cmp(&json_key(&b.get("candidate").cloned().unwrap_or(Value::Null))));
+        rej.sort_by(|a, b| {
+            json_key(&a.get("candidate").cloned().unwrap_or(Value::Null)).cmp(&json_key(
+                &b.get("candidate").cloned().unwrap_or(Value::Null),
+            ))
+        });
         for r in rej.iter_mut() {
             if let Some(ev) = r.get_mut("supporting_evidence") {
                 sort_str_array(ev);
@@ -245,7 +274,11 @@ pub fn sort_predicate_arrays(predicate: &mut Value) {
         }
     }
     if let Some(unr) = obj.get_mut("unresolved").and_then(Value::as_array_mut) {
-        unr.sort_by(|a, b| json_key(&a.get("candidate").cloned().unwrap_or(Value::Null)).cmp(&json_key(&b.get("candidate").cloned().unwrap_or(Value::Null))));
+        unr.sort_by(|a, b| {
+            json_key(&a.get("candidate").cloned().unwrap_or(Value::Null)).cmp(&json_key(
+                &b.get("candidate").cloned().unwrap_or(Value::Null),
+            ))
+        });
     }
     if let Some(ev) = obj.get_mut("evaluations").and_then(Value::as_array_mut) {
         ev.sort_by(|a, b| {
@@ -389,7 +422,9 @@ pub fn build_frame(
     timestamp: i64,
 ) -> Result<(Vec<u8>, String), VerifyError> {
     if candidate_paths.is_empty() {
-        return Err(VerifyError::ParseError("at least one --candidate required".into()));
+        return Err(VerifyError::ParseError(
+            "at least one --candidate required".into(),
+        ));
     }
     let policy_hash = hash_artifact_path(policy_path)?;
     let mut input_digests = Vec::with_capacity(input_paths.len());
@@ -417,7 +452,9 @@ pub fn build_frame(
         let mut seen = std::collections::HashSet::new();
         for d in &input_digests {
             if !seen.insert(d.clone()) {
-                return Err(VerifyError::SchemaError(format!("duplicate input digest: {d}")));
+                return Err(VerifyError::SchemaError(format!(
+                    "duplicate input digest: {d}"
+                )));
             }
         }
     }
@@ -468,7 +505,9 @@ pub fn pre_verify_decision_graph(
     let stmt = crate::canonical::parse_strict_statement(&env.payload)?;
     let parsed = crate::intoto::parse_statement(&stmt.value)?;
     if parsed.predicate_type != crate::frame::PREDICATE_TYPE {
-        return Err(VerifyError::SchemaError("--frame must be a frame attestation".into()));
+        return Err(VerifyError::SchemaError(
+            "--frame must be a frame attestation".into(),
+        ));
     }
     let fh = crate::frame::frame_hash(&parsed.predicate)?;
     // Verify each declared parent decision (with full graph) before signing.
@@ -585,7 +624,9 @@ pub fn build_decision_parts(
     for r in &parts.rejections {
         let c = hash_artifact_path(&r.candidate_path)?;
         if r.reason.is_empty() {
-            return Err(VerifyError::ParseError("rejection reason must be non-empty".into()));
+            return Err(VerifyError::ParseError(
+                "rejection reason must be non-empty".into(),
+            ));
         }
         let mut ev = Vec::with_capacity(r.evidence_paths.len());
         for e in &r.evidence_paths {
@@ -606,7 +647,9 @@ pub fn build_decision_parts(
     for e in &parts.evaluations {
         let c = hash_artifact_path(&e.candidate_path)?;
         if e.operation.is_empty() {
-            return Err(VerifyError::ParseError("evaluation operation must be non-empty".into()));
+            return Err(VerifyError::ParseError(
+                "evaluation operation must be non-empty".into(),
+            ));
         }
         let r = hash_artifact_path(&e.result_path)?;
         evals.push(json!({"candidate": c, "operation": e.operation, "result": r}));
@@ -663,7 +706,9 @@ pub fn build_approval(
     timestamp: i64,
 ) -> Result<Vec<u8>, VerifyError> {
     if result != "approved" && result != "rejected" {
-        return Err(VerifyError::ParseError("--result must be approved|rejected".into()));
+        return Err(VerifyError::ParseError(
+            "--result must be approved|rejected".into(),
+        ));
     }
     let did = did_for_signing_key(key);
     let atype = parse_actor_type(actor_type)?;
@@ -680,7 +725,7 @@ pub fn build_approval(
     let _ = ap;
     let subject = crate::projection::expected_decision_subject(decision_hash)?;
     let stmt = build_statement(crate::approval::PREDICATE_TYPE, subject, predicate);
-    Ok(sign_statement_bytes(&stmt, key, &did)?)
+    sign_statement_bytes(&stmt, key, &did)
 }
 
 /// Compute the decision hash of a parent attestation file (after verifying
@@ -701,7 +746,9 @@ pub fn parent_hash_of(path: &std::path::Path) -> Result<String, VerifyError> {
 }
 
 /// Load a frame file's candidate set (digests) for accounting.
-pub fn frame_candidates_of(path: &std::path::Path) -> Result<std::collections::HashSet<String>, VerifyError> {
+pub fn frame_candidates_of(
+    path: &std::path::Path,
+) -> Result<std::collections::HashSet<String>, VerifyError> {
     let raw = std::fs::read(path)
         .map_err(|e| VerifyError::ParseError(format!("cannot read frame: {e}")))?;
     let env = crate::dsse::parse_envelope(&raw)?;
@@ -771,14 +818,16 @@ pub fn parse_sign_args(argv: &[String]) -> Result<SignRequest, VerifyError> {
     // Index of the token that opened the current scope, for adjacency checks.
     let mut i = 0usize;
     let mut pending_note_target: Option<usize> = None; // unresolved idx awaiting --note
-    // Track whether --reason seen position to enforce evidence adjacency:
-    // evidence allowed only if previous token was --reason <text> or --evidence <path> of same record.
+                                                       // Track whether --reason seen position to enforce evidence adjacency:
+                                                       // evidence allowed only if previous token was --reason <text> or --evidence <path> of same record.
     let mut prev_flag: Option<&str> = None;
 
     while i < argv.len() {
         let tok = argv[i].as_str();
         let need_val = |flag: &str, j: usize| -> Result<String, VerifyError> {
-            argv.get(j).cloned().ok_or_else(|| usage_err(format!("{flag} requires a value")))
+            argv.get(j)
+                .cloned()
+                .ok_or_else(|| usage_err(format!("{flag} requires a value")))
         };
         match tok {
             "--frame" => {
@@ -825,7 +874,9 @@ pub fn parse_sign_args(argv: &[String]) -> Result<SignRequest, VerifyError> {
             }
             "--timestamp" => {
                 let v = need_val(tok, i + 1)?;
-                let t: i64 = v.parse().map_err(|_| usage_err("--timestamp must be an integer".into()))?;
+                let t: i64 = v
+                    .parse()
+                    .map_err(|_| usage_err("--timestamp must be an integer".into()))?;
                 if t < 0 {
                     return Err(usage_err("--timestamp must be non-negative".into()));
                 }
@@ -862,9 +913,9 @@ pub fn parse_sign_args(argv: &[String]) -> Result<SignRequest, VerifyError> {
             }
             "--reason" => {
                 let v = need_val(tok, i + 1)?;
-                let cur = rejections.last_mut().ok_or_else(|| {
-                    usage_err("dangling --reason with no active --reject".into())
-                })?;
+                let cur = rejections
+                    .last_mut()
+                    .ok_or_else(|| usage_err("dangling --reason with no active --reject".into()))?;
                 if cur.reason.is_some() {
                     return Err(usage_err("each --reject takes exactly one --reason".into()));
                 }
@@ -878,15 +929,17 @@ pub fn parse_sign_args(argv: &[String]) -> Result<SignRequest, VerifyError> {
                 let cur = rejections.last_mut().ok_or_else(|| {
                     usage_err("dangling --evidence with no active --reject".into())
                 })?;
-                let reason_at = cur.reason_seen_at.ok_or_else(|| {
-                    usage_err("--evidence must follow its --reason".into())
-                })?;
+                let reason_at = cur
+                    .reason_seen_at
+                    .ok_or_else(|| usage_err("--evidence must follow its --reason".into()))?;
                 // Adjacency: the immediately preceding consumed tokens must be
                 // `--reason <text>` or `--evidence <path>` of this record.
                 let adjacent = prev_flag == Some("--reason") || prev_flag == Some("--evidence");
                 let _ = reason_at;
                 if !adjacent {
-                    return Err(usage_err("--evidence must immediately follow its --reason".into()));
+                    return Err(usage_err(
+                        "--evidence must immediately follow its --reason".into(),
+                    ));
                 }
                 cur.evidence.push(v);
                 cur.last_evidence_idx = Some(i);
@@ -905,11 +958,15 @@ pub fn parse_sign_args(argv: &[String]) -> Result<SignRequest, VerifyError> {
                     usage_err("dangling --note with no preceding --unresolved".into())
                 })?;
                 if unresolved[idx].1.is_some() {
-                    return Err(usage_err("each --unresolved takes at most one --note".into()));
+                    return Err(usage_err(
+                        "each --unresolved takes at most one --note".into(),
+                    ));
                 }
                 // Adjacency: --note must immediately follow its --unresolved.
                 if prev_flag != Some("--unresolved") {
-                    return Err(usage_err("--note must immediately follow its --unresolved".into()));
+                    return Err(usage_err(
+                        "--note must immediately follow its --unresolved".into(),
+                    ));
                 }
                 unresolved[idx].1 = Some(v);
                 pending_note_target = None;
@@ -1005,11 +1062,15 @@ pub fn build_counterfactual(
     }
     let candidate = hash_artifact_path(&input.candidate_path)?;
     if input.operation.is_empty() {
-        return Err(VerifyError::ParseError("operation must be non-empty".into()));
+        return Err(VerifyError::ParseError(
+            "operation must be non-empty".into(),
+        ));
     }
     let result = hash_artifact_path(&input.result_path)?;
     if input.timestamp < 0 {
-        return Err(VerifyError::ParseError("timestamp must be non-negative".into()));
+        return Err(VerifyError::ParseError(
+            "timestamp must be non-negative".into(),
+        ));
     }
     let did = did_for_signing_key(key);
     let atype = parse_actor_type(&input.actor_type)?;
@@ -1027,13 +1088,8 @@ pub fn build_counterfactual(
         predicate["note"] = json!(n);
     }
     crate::counterfactual::CounterfactualPredicate::parse(&predicate)?;
-    let subject =
-        crate::projection::expected_decision_subject(&input.decision_hash)?;
-    let stmt = build_statement(
-        crate::counterfactual::PREDICATE_TYPE,
-        subject,
-        predicate,
-    );
+    let subject = crate::projection::expected_decision_subject(&input.decision_hash)?;
+    let stmt = build_statement(crate::counterfactual::PREDICATE_TYPE, subject, predicate);
     sign_statement_bytes(&stmt, key, &did)
 }
 
@@ -1071,7 +1127,7 @@ pub fn build_redaction(
         .iter()
         .map(|f| crate::redaction::parse_field_path(f))
         .collect::<Result<_, _>>()?;
-    paths.sort_by(|a, b| a.canonical().cmp(&b.canonical()));
+    paths.sort_by_key(|a| a.canonical());
     paths.dedup_by(|a, b| a.canonical() == b.canonical());
     if paths.len() != fields.len() {
         return Err(VerifyError::ParseError("duplicate --conceal field".into()));

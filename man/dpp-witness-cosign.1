@@ -1,0 +1,28 @@
+.ie \n(.g .ds Aq \(aq
+.el .ds Aq '
+.TH dpp-witness-cosign 1  "dpp reference implementation" "DPP Manual"
+.SH NAME
+dpp\-witness\-cosign \- Witness a transparency log state (root + size)
+.SH SYNOPSIS
+\fBdpp witness\-cosign\fR [\fB\-\-log\fR] [\fB\-\-key\fR] [\fB\-\-statement\fR] [\fB\-\-timestamp\fR] [\fB\-\-output\fR] [\fB\-h\fR|\fB\-\-help\fR] 
+.SH DESCRIPTION
+Witness a transparency log state (root + size)
+.SH OPTIONS
+.TP
+\fB\-\-log\fR=\fILOG\fR
+Transparency log file
+.TP
+\fB\-\-key\fR=\fIKEY\fR
+Witness signing key
+.TP
+\fB\-\-statement\fR=\fISTATEMENT\fR
+Optional non\-empty statement
+.TP
+\fB\-\-timestamp\fR=\fITIMESTAMP\fR
+Unix timestamp override (default: now)
+.TP
+\fB\-\-output\fR=\fIOUTPUT\fR
+Output envelope path
+.TP
+\fB\-h\fR, \fB\-\-help\fR
+Print help

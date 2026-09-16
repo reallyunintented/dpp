@@ -1,0 +1,40 @@
+.ie \n(.g .ds Aq \(aq
+.el .ds Aq '
+.TH dpp-verify 1  "dpp reference implementation" "DPP Manual"
+.SH NAME
+dpp\-verify \- Verify an attestation
+.SH SYNOPSIS
+\fBdpp verify\fR [\fB\-\-kind\fR] [\fB\-\-frame\fR] [\fB\-\-frame\-context\fR] [\fB\-\-parent\fR] [\fB\-\-decision\fR] [\fB\-\-artifacts\fR] [\fB\-\-log\fR] [\fB\-\-format\fR] [\fB\-h\fR|\fB\-\-help\fR] <\fIFILE\fR> 
+.SH DESCRIPTION
+Verify an attestation
+.SH OPTIONS
+.TP
+\fB\-\-kind\fR=\fIKIND\fR
+Semantic validation profile: frame | decision | approval | endorsement | counterfactual | redaction | witness | disclosure. Disclosure packages are verified by a dedicated handler (required)
+.TP
+\fB\-\-frame\fR=\fIFRAME\fR
+Root frame (decision) / dependency frames; repeatable
+.TP
+\fB\-\-frame\-context\fR=\fIframe\-context\fR
+Ancestor frame dependencies; repeatable
+.TP
+\fB\-\-parent\fR=\fIPARENT\fR
+Parent decision referents; repeatable
+.TP
+\fB\-\-decision\fR=\fIDECISION\fR
+Referenced decision (approval verification)
+.TP
+\fB\-\-artifacts\fR=\fIARTIFACTS\fR
+Artifact directory (closed set when supplied)
+.TP
+\fB\-\-log\fR=\fILOG\fR
+Transparency log file (for \-\-kind witness)
+.TP
+\fB\-\-format\fR=\fIFORMAT\fR [default: text]
+Output format: text | json
+.TP
+\fB\-h\fR, \fB\-\-help\fR
+Print help
+.TP
+<\fIFILE\fR>
+Attestation file to verify

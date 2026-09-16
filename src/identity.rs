@@ -9,9 +9,9 @@ pub const MULTICODEC_ED25519_PREFIX: [u8; 2] = [0xed, 0x01];
 
 /// Decode `did:key:z…` → 32-byte Ed25519 public key.
 pub fn parse_did_key(did: &str) -> Result<[u8; 32], VerifyError> {
-    let mb = did.strip_prefix("did:key:").ok_or_else(|| {
-        VerifyError::IdentityBindingError(format!("bad did:key prefix: {did}"))
-    })?;
+    let mb = did
+        .strip_prefix("did:key:")
+        .ok_or_else(|| VerifyError::IdentityBindingError(format!("bad did:key prefix: {did}")))?;
     let b58 = mb.strip_prefix('z').ok_or_else(|| {
         VerifyError::IdentityBindingError("did:key must use base58btc (z) multibase".into())
     })?;

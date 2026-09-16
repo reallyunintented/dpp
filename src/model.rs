@@ -33,12 +33,17 @@ impl std::fmt::Display for Digest {
 #[must_use]
 pub fn is_digest_str(s: &str) -> bool {
     let hex = s.strip_prefix("sha256:").unwrap_or("\0");
-    hex.len() == 64 && hex.bytes().all(|b| b.is_ascii_hexdigit() && !b.is_ascii_uppercase())
+    hex.len() == 64
+        && hex
+            .bytes()
+            .all(|b| b.is_ascii_hexdigit() && !b.is_ascii_uppercase())
 }
 
 #[must_use]
 pub fn is_bare_hex64(s: &str) -> bool {
-    s.len() == 64 && s.bytes().all(|b| b.is_ascii_hexdigit() && !b.is_ascii_uppercase())
+    s.len() == 64
+        && s.bytes()
+            .all(|b| b.is_ascii_hexdigit() && !b.is_ascii_uppercase())
 }
 
 #[must_use]

@@ -15,18 +15,19 @@ fn g(n: &str) -> PathBuf {
 
 fn art_copy(dir: &Path) {
     for f in [
-        "policy.md", "P1.diff", "P2.diff", "P3.diff",
-        "test_log.txt", "scan.json", "test_report.txt",
+        "policy.md",
+        "P1.diff",
+        "P2.diff",
+        "P3.diff",
+        "test_log.txt",
+        "scan.json",
+        "test_report.txt",
     ] {
         std::fs::copy(Path::new("fixtures/multi-agent").join(f), dir.join(f)).unwrap();
     }
 }
 
-fn policy_cmd(
-    dir: &tempfile::TempDir,
-    policy: &str,
-    endorsements: &[&str],
-) -> Command {
+fn policy_cmd(dir: &tempfile::TempDir, policy: &str, endorsements: &[&str]) -> Command {
     let mut cmd = Command::new(bin());
     cmd.args(["policy", "--decision"])
         .arg(g("d4.dpp.json"))
@@ -62,7 +63,12 @@ fn quorum_met_exit_0() {
     let dir = tempfile::tempdir().unwrap();
     art_copy(dir.path());
     let out = policy_cmd(&dir, QP, &[E1, E2]).output().unwrap();
-    assert_eq!(out.status.code(), Some(0), "stderr: {}", String::from_utf8_lossy(&out.stderr));
+    assert_eq!(
+        out.status.code(),
+        Some(0),
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
 }
 
 #[test]
@@ -89,8 +95,12 @@ fn self_endorsement_excluded_exit_3() {
     let dir = tempfile::tempdir().unwrap();
     art_copy(dir.path());
     let fa_key = dir.path().join("fa.key");
-    dpp::sign::write_key_file(&fa_key, &dpp::sign::generate_key(Some(&"11".repeat(32))).unwrap(), false)
-        .unwrap();
+    dpp::sign::write_key_file(
+        &fa_key,
+        &dpp::sign::generate_key(Some(&"11".repeat(32))).unwrap(),
+        false,
+    )
+    .unwrap();
     let self_end = dir.path().join("self.dpp.json");
     let out = Command::new(bin())
         .args(["endorse", "--frame"])
@@ -103,7 +113,12 @@ fn self_endorsement_excluded_exit_3() {
         .arg(&self_end)
         .output()
         .unwrap();
-    assert_eq!(out.status.code(), Some(0), "stderr: {}", String::from_utf8_lossy(&out.stderr));
+    assert_eq!(
+        out.status.code(),
+        Some(0),
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
     assert!(String::from_utf8_lossy(&out.stderr).contains("vacuous"));
     let out = policy_cmd(&dir, QP, &[E1])
         .arg("--endorsement")
@@ -155,8 +170,10 @@ fn invalid_endorsement_fails_closed_exit_1() {
     art_copy(dir.path());
     let raw = std::fs::read(E1).unwrap();
     let mut env: serde_json::Value = serde_json::from_slice(&raw).unwrap();
-    env["signatures"][0]["sig"] =
-        serde_json::json!(base64::Engine::encode(&base64::engine::general_purpose::STANDARD, [5u8; 64]));
+    env["signatures"][0]["sig"] = serde_json::json!(base64::Engine::encode(
+        &base64::engine::general_purpose::STANDARD,
+        [5u8; 64]
+    ));
     let bad = dir.path().join("bad.dpp.json");
     std::fs::write(&bad, serde_json::to_vec(&env).unwrap()).unwrap();
     let out = policy_cmd(&dir, QP, &[E1])
@@ -229,7 +246,9 @@ fn quorum_v11_rejected_exit_2() {
         "p.json",
         r#"{"policy_version":"dpp-policy/1.1","endorsement_quorum":{"count":1}}"#,
     );
-    let out = policy_cmd(&dir, p.to_str().unwrap(), &[E1, E2]).output().unwrap();
+    let out = policy_cmd(&dir, p.to_str().unwrap(), &[E1, E2])
+        .output()
+        .unwrap();
     assert_eq!(out.status.code(), Some(2));
 }
 
@@ -242,6 +261,13 @@ fn quorum_count_1_exit_0() {
         "p.json",
         r#"{"policy_version":"dpp-policy/1.2","endorsement_quorum":{"count":1}}"#,
     );
-    let out = policy_cmd(&dir, p.to_str().unwrap(), &[E1]).output().unwrap();
-    assert_eq!(out.status.code(), Some(0), "stderr: {}", String::from_utf8_lossy(&out.stderr));
+    let out = policy_cmd(&dir, p.to_str().unwrap(), &[E1])
+        .output()
+        .unwrap();
+    assert_eq!(
+        out.status.code(),
+        Some(0),
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
 }

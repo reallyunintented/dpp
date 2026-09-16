@@ -63,7 +63,9 @@ impl WitnessPredicate {
             }
         }
         if p.timestamp < 0 {
-            return Err(VerifyError::SchemaError("timestamp must be non-negative".into()));
+            return Err(VerifyError::SchemaError(
+                "timestamp must be non-negative".into(),
+            ));
         }
         if let Some(Value::Object(wo)) = obj.get("witness").cloned() {
             for k in wo.keys() {

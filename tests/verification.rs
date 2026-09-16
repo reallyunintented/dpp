@@ -38,9 +38,15 @@ fn build_fixture() -> Fixture {
 
     let fkey = test_key(1);
     let dkey = test_key(2);
-    let (frame_env, fh) =
-        sign_frame_for_test(&fkey, &policy, vec![], vec![p1.clone(), p2.clone()], 1760000000, "system")
-            .unwrap();
+    let (frame_env, fh) = sign_frame_for_test(
+        &fkey,
+        &policy,
+        vec![],
+        vec![p1.clone(), p2.clone()],
+        1760000000,
+        "system",
+    )
+    .unwrap();
     let frame_path = dir.path().join("frame.dpp.json");
     std::fs::write(&frame_path, &frame_env).unwrap();
 
@@ -103,7 +109,10 @@ fn valid_decision_verifies() {
     let rep = verify_file(&fx.decision_path, &decision_opts(&fx)).unwrap();
     assert!(rep.valid, "errors: {:?}", rep.errors);
     let counts = rep.counts.unwrap();
-    assert_eq!((counts.candidates, counts.selected, counts.rejected), (2, 1, 1));
+    assert_eq!(
+        (counts.candidates, counts.selected, counts.rejected),
+        (2, 1, 1)
+    );
 }
 
 #[test]
@@ -121,9 +130,8 @@ fn tampered_byte_fails() {
     std::fs::write(&bad, &raw).unwrap();
     // Tampering must never verify: either invalid report (exit 1) or
     // malformed-input error (exit 2) are both acceptable, valid is not.
-    match verify_file(&bad, &decision_opts(&fx)) {
-        Ok(rep) => assert!(!rep.valid, "tampered envelope must not verify"),
-        Err(_) => {}
+    if let Ok(rep) = verify_file(&bad, &decision_opts(&fx)) {
+        assert!(!rep.valid, "tampered envelope must not verify");
     }
 }
 
@@ -141,9 +149,8 @@ fn kind_mismatch_fails() {
     };
     let res = verify_file(&fx.decision_path, &opts);
     // Either an exit-2 Err or an invalid report.
-    match res {
-        Ok(rep) => assert!(!rep.valid),
-        Err(_) => {}
+    if let Ok(rep) = res {
+        assert!(!rep.valid);
     }
 }
 
@@ -209,9 +216,8 @@ fn duplicate_property_rejected() {
         transparency_log: None,
     };
     let res = verify_file(&bad, &opts);
-    match res {
-        Ok(rep) => assert!(!rep.valid, "dup key must fail"),
-        Err(_) => {}
+    if let Ok(rep) = res {
+        assert!(!rep.valid, "dup key must fail");
     }
 }
 

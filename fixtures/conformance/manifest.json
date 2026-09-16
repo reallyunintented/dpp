@@ -1,0 +1,329 @@
+[
+ {
+  "id": "01-valid-frame",
+  "args": [
+   "verify",
+   "{CASE}/frame.dpp.json",
+   "--kind",
+   "frame",
+   "--artifacts",
+   "{CASE}/art"
+  ],
+  "expect": {
+   "exit": 0,
+   "valid": true,
+   "kind": "frame"
+  }
+ },
+ {
+  "id": "02-valid-decision",
+  "args": [
+   "verify",
+   "{CASE}/decision.dpp.json",
+   "--kind",
+   "decision",
+   "--frame",
+   "{CASE}/frame.dpp.json",
+   "--artifacts",
+   "{CASE}/art"
+  ],
+  "expect": {
+   "exit": 0,
+   "valid": true,
+   "kind": "decision",
+   "counts": {
+    "candidates": 2,
+    "selected": 1,
+    "rejected": 1,
+    "unresolved": 0
+   }
+  }
+ },
+ {
+  "id": "03-valid-approval",
+  "args": [
+   "verify",
+   "{CASE}/approval.dpp.json",
+   "--kind",
+   "approval",
+   "--decision",
+   "{CASE}/decision.dpp.json",
+   "--frame",
+   "{CASE}/frame.dpp.json",
+   "--artifacts",
+   "{CASE}/art"
+  ],
+  "expect": {
+   "exit": 0,
+   "valid": true,
+   "kind": "approval"
+  }
+ },
+ {
+  "id": "04-valid-endorsement",
+  "args": [
+   "verify",
+   "{CASE}/endorsement.dpp.json",
+   "--kind",
+   "endorsement",
+   "--frame",
+   "{CASE}/frame.dpp.json",
+   "--artifacts",
+   "{CASE}/art"
+  ],
+  "expect": {
+   "exit": 0,
+   "valid": true,
+   "kind": "endorsement"
+  }
+ },
+ {
+  "id": "05-valid-counterfactual",
+  "args": [
+   "verify",
+   "{CASE}/cf.dpp.json",
+   "--kind",
+   "counterfactual",
+   "--decision",
+   "{CASE}/decision.dpp.json",
+   "--frame",
+   "{CASE}/frame.dpp.json",
+   "--artifacts",
+   "{CASE}/art"
+  ],
+  "expect": {
+   "exit": 0,
+   "valid": true,
+   "kind": "counterfactual"
+  }
+ },
+ {
+  "id": "06-valid-redaction",
+  "args": [
+   "verify",
+   "{CASE}/redaction.dpp.json",
+   "--kind",
+   "redaction",
+   "--decision",
+   "{CASE}/decision.dpp.json",
+   "--frame",
+   "{CASE}/frame.dpp.json",
+   "--artifacts",
+   "{CASE}/art"
+  ],
+  "expect": {
+   "exit": 0,
+   "valid": true,
+   "kind": "redaction"
+  }
+ },
+ {
+  "id": "07-valid-witness",
+  "args": [
+   "verify",
+   "{CASE}/witness.dpp.json",
+   "--kind",
+   "witness",
+   "--log",
+   "{CASE}/log.jsonl"
+  ],
+  "expect": {
+   "exit": 0,
+   "valid": true,
+   "kind": "witness"
+  }
+ },
+ {
+  "id": "08-policy-pass",
+  "args": [
+   "policy",
+   "--decision",
+   "{CASE}/decision.dpp.json",
+   "--frame",
+   "{CASE}/frame.dpp.json",
+   "--artifacts",
+   "{CASE}/art",
+   "--policy",
+   "{CASE}/policy.json"
+  ],
+  "expect": {
+   "exit": 0,
+   "valid": true
+  }
+ },
+ {
+  "id": "09-policy-violation",
+  "args": [
+   "policy",
+   "--decision",
+   "{CASE}/decision.dpp.json",
+   "--frame",
+   "{CASE}/frame.dpp.json",
+   "--artifacts",
+   "{CASE}/art",
+   "--policy",
+   "{CASE}/policy.json"
+  ],
+  "expect": {
+   "exit": 3,
+   "valid": true
+  }
+ },
+ {
+  "id": "10-unresolved-warns",
+  "args": [
+   "verify",
+   "{CASE}/decision.dpp.json",
+   "--kind",
+   "decision",
+   "--frame",
+   "{CASE}/frame.dpp.json",
+   "--artifacts",
+   "{CASE}/art"
+  ],
+  "expect": {
+   "exit": 0,
+   "valid": true,
+   "kind": "decision",
+   "counts": {
+    "candidates": 2,
+    "selected": 1,
+    "rejected": 0,
+    "unresolved": 1
+   },
+   "warnings": [
+    "unresolved"
+   ]
+  }
+ },
+ {
+  "id": "11-tampered-signature",
+  "args": [
+   "verify",
+   "{CASE}/decision.dpp.json",
+   "--kind",
+   "decision",
+   "--frame",
+   "{CASE}/frame.dpp.json",
+   "--artifacts",
+   "{CASE}/art"
+  ],
+  "expect": {
+   "exit": 1,
+   "valid": false
+  }
+ },
+ {
+  "id": "12-accounting-hole",
+  "args": [
+   "verify",
+   "{CASE}/decision.dpp.json",
+   "--kind",
+   "decision",
+   "--frame",
+   "{CASE}/bigframe.dpp.json",
+   "--artifacts",
+   "{CASE}/art"
+  ],
+  "expect": {
+   "exit": 1,
+   "valid": false
+  }
+ },
+ {
+  "id": "13-missing-parent",
+  "args": [
+   "verify",
+   "{CASE}/decision.dpp.json",
+   "--kind",
+   "decision",
+   "--frame",
+   "{CASE}/frame.dpp.json",
+   "--artifacts",
+   "{CASE}/art"
+  ],
+  "expect": {
+   "exit": 1,
+   "valid": false
+  }
+ },
+ {
+  "id": "14-kind-mismatch",
+  "args": [
+   "verify",
+   "{CASE}/frame.dpp.json",
+   "--kind",
+   "decision",
+   "--frame",
+   "{CASE}/frame.dpp.json"
+  ],
+  "expect": {
+   "exit": 2
+  }
+ },
+ {
+  "id": "15-missing-kind",
+  "args": [
+   "verify",
+   "{CASE}/frame.dpp.json"
+  ],
+  "expect": {
+   "exit": 2
+  }
+ },
+ {
+  "id": "16-dangling-reason",
+  "args": [
+   "sign",
+   "--frame",
+   "f.json",
+   "--select",
+   "P1",
+   "--reason",
+   "x",
+   "--key",
+   "k",
+   "--output",
+   "o"
+  ],
+  "expect": {
+   "exit": 2
+  }
+ },
+ {
+  "id": "17-transparency-inclusion",
+  "args": [
+   "verify",
+   "{CASE}/decision.dpp.json",
+   "--kind",
+   "decision",
+   "--frame",
+   "{CASE}/frame.dpp.json",
+   "--artifacts",
+   "{CASE}/art"
+  ],
+  "expect": {
+   "exit": 0,
+   "valid": true,
+   "kind": "decision"
+  }
+ },
+ {
+  "id": "18-consistency",
+  "args": [
+   "transparency",
+   "consistency",
+   "--log",
+   "{CASE}/log.jsonl",
+   "--old-root",
+   "sha256:5f70d3998665a8e91cfc471c05049f040c6e205f541126254206be01c6c28856",
+   "--old-size",
+   "1",
+   "--proof",
+   "{CASE}/cproof.json"
+  ],
+  "expect": {
+   "exit": 0
+  }
+ }
+]

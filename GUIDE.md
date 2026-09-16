@@ -23,8 +23,33 @@ cargo build --offline
 ./target/debug/dpp --help
 ```
 
-The binary is `dpp` with four subcommands: `keygen`, `frame`, `sign` (`dpp sign`
-has its own ordered grammar — see §5), `approve`, and `verify`.
+Install the binary onto `PATH`:
+
+```bash
+cargo install --offline --path .
+dpp --help
+```
+
+Tagged releases (`v*`) also ship a Linux binary with `SHA256SUMS` plus a
+DPP frame/decision build receipt over the binary — verify with
+`dpp verify release-decision.dpp.json --kind decision --frame
+release-frame.dpp.json --artifacts .` (the receipt attests *that CI built
+those bytes*, under an ephemeral key — not any authority).
+
+Implementing DPP elsewhere? `fixtures/conformance/` is the machine-readable
+contract: per-case inputs plus expected exit/verdict/counts. See its
+README for the stability promise (message strings and internal categories
+are explicitly unstable — don't assert on them).
+
+Shell completions live in `completions/{bash,zsh,fish}/`, man pages in
+`man/`. Both are generated (`cargo run --offline --example gen_shell`);
+note `dpp sign` has no generated page — it documents itself via
+`dpp sign --help` (ordered grammar, see §5).
+
+The binary is `dpp` with subcommands `keygen`, `frame`, `sign` (`dpp sign`
+has its own ordered grammar — see §5), `approve`, `verify`, `policy`,
+`transparency`, `witness-cosign`, `frame-propose`, `frame-sign`, `endorse`,
+and `disclose`.
 
 ---
 

@@ -134,7 +134,10 @@ impl RedactionPredicate {
             VerifyError::SchemaError("redaction predicate must be an object".into())
         })?;
         for k in obj.keys() {
-            if !matches!(k.as_str(), "decision_hash" | "redactor" | "concealed" | "timestamp") {
+            if !matches!(
+                k.as_str(),
+                "decision_hash" | "redactor" | "concealed" | "timestamp"
+            ) {
                 return Err(VerifyError::SchemaError(format!(
                     "unknown redaction field: {k}"
                 )));
@@ -147,7 +150,9 @@ impl RedactionPredicate {
         }
         crate::identity::check_did_key_wellformed(&p.redactor.id)?;
         if p.concealed.is_empty() {
-            return Err(VerifyError::SchemaError("concealed must be non-empty".into()));
+            return Err(VerifyError::SchemaError(
+                "concealed must be non-empty".into(),
+            ));
         }
         let mut seen = std::collections::HashSet::new();
         for c in &p.concealed {
@@ -163,12 +168,8 @@ impl RedactionPredicate {
             }
             // Commitment must be a valid compressed Ristretto point: only
             // then can proofs bind to it.
-            crate::zk::decode_commitment(&c.commitment).map_err(|_| {
-                VerifyError::SchemaError(format!(
-                    "bad commitment for {}",
-                    c.field
-                ))
-            })?;
+            crate::zk::decode_commitment(&c.commitment)
+                .map_err(|_| VerifyError::SchemaError(format!("bad commitment for {}", c.field)))?;
             if !seen.insert(&c.field) {
                 return Err(VerifyError::SchemaError(format!(
                     "duplicate concealed field: {}",
@@ -186,7 +187,9 @@ impl RedactionPredicate {
             ));
         }
         if p.timestamp < 0 {
-            return Err(VerifyError::SchemaError("timestamp must be non-negative".into()));
+            return Err(VerifyError::SchemaError(
+                "timestamp must be non-negative".into(),
+            ));
         }
         if let Some(Value::Object(ro)) = obj.get("redactor").cloned() {
             for k in ro.keys() {
@@ -212,7 +215,9 @@ pub struct SaltEntry {
 
 fn hex32(hex: &str, what: &str) -> Result<[u8; 32], VerifyError> {
     if hex.len() != 64 || !hex.bytes().all(|b| b.is_ascii_hexdigit()) {
-        return Err(VerifyError::ParseError(format!("{what} must be 64 hex chars")));
+        return Err(VerifyError::ParseError(format!(
+            "{what} must be 64 hex chars"
+        )));
     }
     let mut out = [0u8; 32];
     for i in 0..32 {
@@ -236,23 +241,23 @@ pub fn parse_salts_file(path: &std::path::Path) -> Result<Vec<SaltEntry>, Verify
     crate::canonical::check_no_duplicates(text)?;
     let v: Value = serde_json::from_str(text)
         .map_err(|e| VerifyError::ParseError(format!("salts file is not valid JSON: {e}")))?;
-    let obj = v.as_object().ok_or_else(|| {
-        VerifyError::ParseError("salts document must be an object".into())
-    })?;
+    let obj = v
+        .as_object()
+        .ok_or_else(|| VerifyError::ParseError("salts document must be an object".into()))?;
     if obj.len() != 1 || !obj.contains_key("salts") {
         return Err(VerifyError::ParseError(
             "salts document must contain exactly salts".into(),
         ));
     }
-    let arr = obj["salts"].as_array().ok_or_else(|| {
-        VerifyError::ParseError("salts must be an array".into())
-    })?;
+    let arr = obj["salts"]
+        .as_array()
+        .ok_or_else(|| VerifyError::ParseError("salts must be an array".into()))?;
     let mut out = Vec::with_capacity(arr.len());
     let mut seen = std::collections::HashSet::new();
     for e in arr {
-        let eo = e.as_object().ok_or_else(|| {
-            VerifyError::ParseError("salt entry must be an object".into())
-        })?;
+        let eo = e
+            .as_object()
+            .ok_or_else(|| VerifyError::ParseError("salt entry must be an object".into()))?;
         if eo.len() != 3
             || !eo.contains_key("field")
             || !eo.contains_key("salt_hex")
@@ -262,17 +267,19 @@ pub fn parse_salts_file(path: &std::path::Path) -> Result<Vec<SaltEntry>, Verify
                 "salt entry must contain exactly field, salt_hex, and blind_hex".into(),
             ));
         }
-        let field = eo["field"].as_str().ok_or_else(|| {
-            VerifyError::ParseError("salt field must be a string".into())
-        })?;
-        let salt_hex = eo["salt_hex"].as_str().ok_or_else(|| {
-            VerifyError::ParseError("salt_hex must be a string".into())
-        })?;
-        let blind_hex = eo["blind_hex"].as_str().ok_or_else(|| {
-            VerifyError::ParseError("blind_hex must be a string".into())
-        })?;
+        let field = eo["field"]
+            .as_str()
+            .ok_or_else(|| VerifyError::ParseError("salt field must be a string".into()))?;
+        let salt_hex = eo["salt_hex"]
+            .as_str()
+            .ok_or_else(|| VerifyError::ParseError("salt_hex must be a string".into()))?;
+        let blind_hex = eo["blind_hex"]
+            .as_str()
+            .ok_or_else(|| VerifyError::ParseError("blind_hex must be a string".into()))?;
         if !seen.insert(field.to_string()) {
-            return Err(VerifyError::ParseError(format!("duplicate salt field: {field}")));
+            return Err(VerifyError::ParseError(format!(
+                "duplicate salt field: {field}"
+            )));
         }
         out.push(SaltEntry {
             field: field.to_string(),
@@ -303,6 +310,9 @@ mod tests {
         let s = [9u8; 32];
         assert_eq!(concealment_digest(&s, "x"), concealment_digest(&s, "x"));
         assert_ne!(concealment_digest(&s, "x"), concealment_digest(&s, "y"));
-        assert_ne!(concealment_digest(&s, "x"), concealment_digest(&[8u8; 32], "x"));
+        assert_ne!(
+            concealment_digest(&s, "x"),
+            concealment_digest(&[8u8; 32], "x")
+        );
     }
 }

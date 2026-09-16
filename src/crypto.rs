@@ -46,8 +46,7 @@ pub fn random_bytes32() -> [u8; 32] {
 }
 
 pub fn is_regular_file(path: &Path) -> bool {
-    std::fs::symlink_metadata(path)
-        .is_ok_and(|m| m.is_file())
+    std::fs::symlink_metadata(path).is_ok_and(|m| m.is_file())
 }
 
 fn hex(bytes: &[u8]) -> String {

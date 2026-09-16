@@ -53,7 +53,9 @@ impl ApprovalPredicate {
         }
         crate::identity::check_did_key_wellformed(&p.approval_actor.id)?;
         if p.timestamp < 0 {
-            return Err(VerifyError::SchemaError("timestamp must be non-negative".into()));
+            return Err(VerifyError::SchemaError(
+                "timestamp must be non-negative".into(),
+            ));
         }
         Ok(p)
     }
