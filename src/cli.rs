@@ -159,6 +159,9 @@ pub struct PolicyArgs {
     /// human approval or quorum.
     #[arg(long)]
     pub approval: Vec<PathBuf>,
+    /// Endorsement attestations for endorsement quorum; repeatable.
+    #[arg(long)]
+    pub endorsement: Vec<PathBuf>,
     /// Output format: text | json.
     #[arg(long, default_value = "text")]
     pub format: String,

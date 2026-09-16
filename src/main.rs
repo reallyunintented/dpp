@@ -446,6 +446,49 @@ fn run_policy(args: dpp::cli::PolicyArgs) -> ExitCode {
             }
         }
     }
+    // 6. Endorsement quorum (§46.6): each endorsement fully verified;
+    // only endorsements of the bound frame count; failures close the run.
+    if policy.endorsement_quorum.is_some() {
+        let mut endorsers: Vec<String> = Vec::new();
+        for end_path in &args.endorsement {
+            let eopts = VerifyOptions {
+                kind: Kind::Endorsement,
+                frame_paths: opts.frame_paths.clone(),
+                frame_context_paths: vec![],
+                parent_paths: vec![],
+                decision_path_for_approval: None,
+                artifacts_dir: opts.artifacts_dir.clone(),
+            };
+            match dpp::verify::verify_file(end_path, &eopts) {
+                Ok(r) if r.valid => {
+                    if r.frame_hash.as_deref() == Some(decision.frame_hash.as_str()) {
+                        endorsers.push(r.actor_id);
+                    }
+                }
+                Ok(r) => {
+                    let _ = writeln!(
+                        std::io::stderr(),
+                        "[FAIL] endorsement {} does not verify: {}",
+                        end_path.display(),
+                        r.errors.join("; ")
+                    );
+                    return ExitCode::from(1);
+                }
+                Err(e) => {
+                    let _ = writeln!(std::io::stderr(), "[FAIL] {e}");
+                    return ExitCode::from(e.exit_code() as u8);
+                }
+            }
+        }
+        match bound_frame_authority(&opts.frame_paths, &decision.frame_hash) {
+            Ok(fa) => violations
+                .extend(dpp::policy::evaluate_endorsement_quorum(&policy, &fa, &endorsers)),
+            Err(e) => {
+                let _ = writeln!(std::io::stderr(), "[FAIL] {e}");
+                return ExitCode::from(1);
+            }
+        }
+    }
     emit_policy_verdict(&rep, &violations, &args.format, missing_approval)
 }
 
@@ -497,6 +540,22 @@ fn verify_one_approval(
         .ok_or_else(|| fail1(format!("cannot parse approval {}", appr_path.display())))
 }
 
+/// Authority DID of the frame (by content hash) among supplied frame files.
+fn bound_frame_authority(
+    frame_paths: &[std::path::PathBuf],
+    frame_hash: &str,
+) -> Result<String, VerifyError> {
+    for f in frame_paths {
+        let pred = load_verified_predicate(f)?;
+        if dpp::frame::frame_hash(&pred)? == frame_hash {
+            return Ok(dpp::frame::FramePredicate::parse(&pred)?.frame_authority.id);
+        }
+    }
+    Err(VerifyError::FrameBindingError(
+        "bound frame not among --frame inputs".into(),
+    ))
+}
+
 /// Build trust-evaluation inputs from verified files: frame authority of the
 /// root's bound frame, root actor, transitively-referenced parent actors
 /// (content-hash closure; unreferenced supplied files excluded), and all
@@ -506,19 +565,7 @@ fn trust_inputs(
     opts: &VerifyOptions,
     approvals: &[dpp::approval::ApprovalPredicate],
 ) -> Result<dpp::policy::TrustInputs, VerifyError> {
-    let frame_authority = {
-        let mut found = None;
-        for f in &opts.frame_paths {
-            let pred = load_verified_predicate(f)?;
-            if dpp::frame::frame_hash(&pred)? == decision.frame_hash {
-                found = Some(dpp::frame::FramePredicate::parse(&pred)?.frame_authority.id);
-                break;
-            }
-        }
-        found.ok_or_else(|| {
-            VerifyError::FrameBindingError("bound frame not among --frame inputs".into())
-        })?
-    };
+    let frame_authority = bound_frame_authority(&opts.frame_paths, &decision.frame_hash)?;
     // hash -> (actor, parents) over supplied parent files.
     let mut map: std::collections::HashMap<String, (String, Vec<String>)> =
         std::collections::HashMap::new();

@@ -360,6 +360,38 @@ dpp policy --decision d4.dpp.json --frame frame.dpp.json \
   `fixtures/policy/trust-strict.json`, evaluated against the multi-agent
   goldens in CI.
 
+### Threshold agreement (`dpp-policy/1.2`)
+
+Independent agreement on the *universe* (not just the decision) is exhibited
+by frame endorsements and enforced by quorum:
+
+```bash
+dpp endorse --frame frame.dpp.json --artifacts art \
+  --statement "CI enumerated the universe." \
+  --key endorser1.key --output end1.dpp.json
+# ... endorser2 likewise ...
+
+cat > quorum.json <<'JSON'
+{"policy_version": "dpp-policy/1.2",
+ "endorsement_quorum": {"count": 2,
+   "authorized_endorsers": ["did:key:z6Mk…", "did:key:z6Mk…"]}}
+JSON
+
+dpp policy --decision d4.dpp.json --frame frame.dpp.json \
+  --parent d1.dpp.json --artifacts art --policy quorum.json \
+  --endorsement end1.dpp.json --endorsement end2.dpp.json
+```
+
+- Each endorsement fully verifies against the bound frame (failures close
+  the run with exit 1 — including endorsements bound to a *different*
+  frame, which is treated as operator error, never silently skipped).
+- Counting is over **distinct endorser DIDs**; self-endorsements (endorser
+  == frame authority) verify but never count — otherwise the threshold is
+  theater. `authorized_endorsers` is optional; absent means any verified
+  endorser counts. A committed example is
+  `fixtures/policy/quorum-strict.json` with golden endorsements
+  `endorse-1/2.dpp.json`.
+
 ## 9. Transparency log: `dpp transparency`
 
 An optional local append-only log that timestamps *which content hashes

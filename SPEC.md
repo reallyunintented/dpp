@@ -1905,6 +1905,7 @@ The reference implementation applies the following resolved choices to the froze
 35. External authorities (§48): keyless `dpp frame-propose` emitting a `dpp-manifest/1.0` predicate for a named DID, `dpp frame-sign` requiring key/authority agreement (closed re-hash with `--artifacts`, warned blind signing without), and an additive `frame-endorsement/v1` predicate verified under `--kind endorsement` with the Frame subject projection. Endorsement proves agreement with a hash, never independent key custody.
 36. Counterfactuals (§49, additive `counterfactual/v1`): signed alternate-execution claims (premise candidate + operation, committed result) bound to an exact Decision hash, verified under `--kind counterfactual` with premise closure and result resolution. Emission stays programmatic-only (the §45 CLI ban is reaffirmed); causal-proof labeling is prohibited.
 37. Selective disclosure (§50): salted redaction transport (`redaction/v1` attestation, closed concealable-field list, salts as secret key material) plus Ristretto Schnorr/DLEQ equality proofs over a `dpp-disclosure/1.0` package, verified under `--kind disclosure`. No withheld-subgraph validity proofs, no range proofs; salt reuse or leakage destroys hiding.
+38. Endorsement quorum (§46.6, `dpp-policy/1.2`): threshold agreement over fully-verified frame endorsements with DID-distinct counting, self-endorsement exclusion, and optional endorser allow-list. Threshold *signing* (`frame/v2`) is deliberately deferred with rationale recorded in-spec.
 
 ---
 
@@ -2463,3 +2464,52 @@ revealed digests, and every attached proof.
 - Salt reuse across fields, low-entropy salts, or committing `salts.json`
   to any shared store destroys hiding completely. Tooling warns; discipline
   does the rest.
+
+## 46.6 Endorsement quorum (`dpp-policy/1.2`)
+
+Threshold *agreement* over frame endorsements (§48): a policy demands that
+at least `count` distinct endorsers countersigned the bound frame. This
+detects lack of independent agreement; it does not prevent unilateral
+frame creation (see design note below).
+
+```json
+{
+  "policy_version": "dpp-policy/1.2",
+  "endorsement_quorum": {
+    "count": 2,
+    "authorized_endorsers": ["did:key:z6Mk…"]
+  }
+}
+```
+
+- `count` (integer ≥ 1, required when the object is present).
+  `authorized_endorsers` (optional non-empty DID array): when present, only
+  listed endorsers count. Every entry MUST be wellformed offline Ed25519
+  `did:key`.
+- Each counted endorsement MUST fully verify (`--kind endorsement` against
+  the bound frame, artifact rules honored when `--artifacts` is supplied).
+  An unverifiable endorsement fails closed (verification failure, exit 1),
+  never silently uncounted. In particular, a supplied endorsement bound to
+  a *different* frame is an operator error (missing-frame failure), not a
+  quiet skip: explicit inputs are never silently dropped.
+- Distinctness counts **endorser DIDs**: one endorser signing twice counts
+  once.
+- **Self-endorsement exclusion**: an endorsement whose endorser DID equals
+  the frame authority DID verifies fine but MUST NOT count toward quorum —
+  otherwise the threshold is theater. Excluded endorsements are reported,
+  not errors.
+- Version contract (same precedent as §46.5): parsers accept `1.0` and
+  `1.1` unchanged; quorum fields under older versions are a parse error.
+- Violation codes: `endorsement-quorum-unmet`, `unauthorized-endorser`.
+  Exit code stays 3; §46.1–46.4 apply unchanged.
+
+### Design note: agreement vs. signing
+
+Threshold *signing* (a `frame/v2` predicate valid iff N-of-M listed
+authorities co-signed) would prevent unilateral frame creation, but costs
+a new predicate version, multi-signature verification, and version
+negotiation — cracking the frozen-v1 discipline for a property most
+deployments can get from agreement + allow-lists. This specification
+chooses threshold agreement and records threshold signing as deferred, to
+be revisited only if unilateral creation (rather than undetected agreement
+failure) becomes the threat to kill.

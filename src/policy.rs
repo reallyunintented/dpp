@@ -9,12 +9,19 @@ use serde_json::Value;
 
 pub const POLICY_VERSION: &str = "dpp-policy/1.0";
 pub const POLICY_VERSION_11: &str = "dpp-policy/1.1";
+pub const POLICY_VERSION_12: &str = "dpp-policy/1.2";
 pub const MAX_POLICY_BYTES: usize = 1024 * 1024;
 
 #[derive(Debug, Clone, Default)]
 pub struct QuorumRule {
     pub count: u64,
     pub actor_type: Option<crate::model::ActorType>,
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct EndorsementQuorumRule {
+    pub count: u64,
+    pub authorized_endorsers: Option<Vec<String>>,
 }
 
 #[derive(Debug, Clone, Default)]
@@ -29,6 +36,8 @@ pub struct Policy {
     pub roles: std::collections::HashMap<String, Vec<String>>,
     pub required_roles: Vec<String>,
     pub approval_quorum: Option<QuorumRule>,
+    pub is_v12: bool,
+    pub endorsement_quorum: Option<EndorsementQuorumRule>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -46,8 +55,9 @@ impl Violation {
     }
 }
 
-/// Strict policy-document parse: `policy_version` 1.0 or 1.1, correct
-/// types, no nulls, no unknown fields. Trust fields (§46.5) require 1.1.
+/// Strict policy-document parse: `policy_version` 1.0, 1.1, or 1.2,
+/// correct types, no nulls, no unknown fields. Trust fields (§46.5) require
+/// ≥1.1; quorum fields (§46.6) require 1.2.
 pub fn parse_policy(value: &Value) -> Result<Policy, VerifyError> {
     let obj = value.as_object().ok_or_else(|| {
         VerifyError::ParseError("policy document must be an object".into())
@@ -65,6 +75,7 @@ pub fn parse_policy(value: &Value) -> Result<Policy, VerifyError> {
                 | "roles"
                 | "required_roles"
                 | "approval_quorum"
+                | "endorsement_quorum"
         ) {
             return Err(VerifyError::ParseError(format!("unknown policy field: {k}")));
         }
@@ -73,12 +84,13 @@ pub fn parse_policy(value: &Value) -> Result<Policy, VerifyError> {
         .get("policy_version")
         .and_then(Value::as_str)
         .ok_or_else(|| VerifyError::ParseError("policy_version must be a string".into()))?;
-    if version != POLICY_VERSION && version != POLICY_VERSION_11 {
+    if version != POLICY_VERSION && version != POLICY_VERSION_11 && version != POLICY_VERSION_12 {
         return Err(VerifyError::UnsupportedError(format!(
             "unsupported policy version: {version}"
         )));
     }
-    let is_v11 = version == POLICY_VERSION_11;
+    let is_v11 = version == POLICY_VERSION_11 || version == POLICY_VERSION_12;
+    let is_v12 = version == POLICY_VERSION_12;
     let has_trust = [
         "authorized_frame_authorities",
         "authorized_decision_actors",
@@ -91,7 +103,12 @@ pub fn parse_policy(value: &Value) -> Result<Policy, VerifyError> {
     .any(|k| obj.contains_key(*k));
     if has_trust && !is_v11 {
         return Err(VerifyError::ParseError(
-            "trust rules require policy_version dpp-policy/1.1".into(),
+            "trust rules require policy_version dpp-policy/1.1 or later".into(),
+        ));
+    }
+    if obj.contains_key("endorsement_quorum") && !is_v12 {
+        return Err(VerifyError::ParseError(
+            "endorsement quorum requires policy_version dpp-policy/1.2".into(),
         ));
     }
     let mut policy = Policy::default();
@@ -112,6 +129,52 @@ pub fn parse_policy(value: &Value) -> Result<Policy, VerifyError> {
         })?;
     }
     policy.is_v11 = is_v11;
+    policy.is_v12 = is_v12;
+    if let Some(v) = obj.get("endorsement_quorum") {
+        let qo = v.as_object().ok_or_else(|| {
+            VerifyError::ParseError("endorsement_quorum must be an object".into())
+        })?;
+        for k in qo.keys() {
+            if k != "count" && k != "authorized_endorsers" {
+                return Err(VerifyError::ParseError(format!(
+                    "unknown endorsement_quorum field: {k}"
+                )));
+            }
+        }
+        let count = qo
+            .get("count")
+            .and_then(Value::as_u64)
+            .filter(|c| *c >= 1)
+            .ok_or_else(|| {
+                VerifyError::ParseError("endorsement_quorum.count must be an integer >= 1".into())
+            })?;
+        let mut rule = EndorsementQuorumRule {
+            count,
+            authorized_endorsers: None,
+        };
+        if let Some(list) = qo.get("authorized_endorsers") {
+            let arr = list.as_array().ok_or_else(|| {
+                VerifyError::ParseError("authorized_endorsers must be an array".into())
+            })?;
+            if arr.is_empty() {
+                return Err(VerifyError::ParseError(
+                    "authorized_endorsers must be non-empty".into(),
+                ));
+            }
+            let mut dids = Vec::with_capacity(arr.len());
+            for d in arr {
+                let s = d.as_str().ok_or_else(|| {
+                    VerifyError::ParseError("authorized_endorsers entries must be strings".into())
+                })?;
+                crate::identity::check_did_key_wellformed(s).map_err(|_| {
+                    VerifyError::ParseError(format!("not a did:key: {s}"))
+                })?;
+                dids.push(s.to_string());
+            }
+            rule.authorized_endorsers = Some(dids);
+        }
+        policy.endorsement_quorum = Some(rule);
+    }
     for (key, field) in [
         ("authorized_frame_authorities", &mut policy.authorized_frame_authorities),
         ("authorized_decision_actors", &mut policy.authorized_decision_actors),
@@ -481,6 +544,116 @@ mod trust_tests {
                 ..base
             },
         );
+        assert!(v.is_empty());
+    }
+}
+
+/// Evaluate §46.6 endorsement quorum over verified endorser DIDs.
+/// `frame_authority` is the bound frame's authority (self-endorsements are
+/// excluded, never errors). Unauthorized endorsers each yield a violation;
+/// a short count yields `endorsement-quorum-unmet`.
+pub fn evaluate_endorsement_quorum(
+    policy: &Policy,
+    frame_authority: &str,
+    endorsers: &[String],
+) -> Vec<Violation> {
+    let Some(quorum) = &policy.endorsement_quorum else {
+        return vec![];
+    };
+    let mut out = Vec::new();
+    let mut distinct: std::collections::HashSet<&str> = std::collections::HashSet::new();
+    for did in endorsers {
+        if did == frame_authority {
+            continue;
+        }
+        if let Some(allowed) = &quorum.authorized_endorsers {
+            if !allowed.iter().any(|d| d == did) {
+                out.push(Violation::new(
+                    "unauthorized-endorser",
+                    format!("endorser {did} is not authorized"),
+                ));
+                continue;
+            }
+        }
+        distinct.insert(did.as_str());
+    }
+    if (distinct.len() as u64) < quorum.count {
+        out.push(Violation::new(
+            "endorsement-quorum-unmet",
+            format!(
+                "qualifying endorsements {} below quorum {}",
+                distinct.len(),
+                quorum.count
+            ),
+        ));
+    }
+    out
+}
+
+#[cfg(test)]
+mod quorum_tests {
+    use super::*;
+
+    fn dids() -> (String, String, String) {
+        (
+            "did:key:z6MkhaXgBZDvotDkT6LaY9WcxwqvYhommEddoP8rmLzyH8o8".to_string(),
+            "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH".to_string(),
+            "did:key:z6MkrQ8P7J9mN2vX4yH5tG7qcy2xvU6BnNq3e3o8qVBiyH0abc".to_string(),
+        )
+    }
+
+    #[test]
+    fn quorum_fields_require_v12() {
+        let (a, _, _) = dids();
+        let body = serde_json::json!({
+            "policy_version": POLICY_VERSION_11,
+            "endorsement_quorum": {"count": 2},
+        });
+        assert!(parse_policy(&body).is_err());
+        let _ = a;
+        let ok = parse_policy(&serde_json::json!({
+            "policy_version": POLICY_VERSION_12,
+            "endorsement_quorum": {"count": 2, "authorized_endorsers": [a]},
+        }))
+        .unwrap();
+        assert!(ok.is_v12);
+        assert!(parse_policy(&serde_json::json!({
+            "policy_version": POLICY_VERSION_12,
+            "endorsement_quorum": {"count": 0},
+        }))
+        .is_err());
+    }
+
+    #[test]
+    fn self_endorsement_excluded_and_distinct_counted() {
+        let (fa, e1, e2) = dids();
+        let p = parse_policy(&serde_json::json!({
+            "policy_version": POLICY_VERSION_12,
+            "endorsement_quorum": {"count": 2},
+        }))
+        .unwrap();
+        // Self + one other = only 1 qualifying.
+        let v = evaluate_endorsement_quorum(&p, &fa, &[fa.clone(), e1.clone()]);
+        assert!(v.iter().any(|x| x.code == "endorsement-quorum-unmet"));
+        // Same endorser twice = 1.
+        let v = evaluate_endorsement_quorum(&p, &fa, &[e1.clone(), e1.clone()]);
+        assert!(v.iter().any(|x| x.code == "endorsement-quorum-unmet"));
+        // Two distinct others pass.
+        let v = evaluate_endorsement_quorum(&p, &fa, &[e1, e2]);
+        assert!(v.is_empty());
+    }
+
+    #[test]
+    fn unauthorized_endorser_violates() {
+        let (fa, e1, e2) = dids();
+        let p = parse_policy(&serde_json::json!({
+            "policy_version": POLICY_VERSION_12,
+            "endorsement_quorum": {"count": 1, "authorized_endorsers": [e1.clone()]},
+        }))
+        .unwrap();
+        let v = evaluate_endorsement_quorum(&p, &fa, &[e2]);
+        assert!(v.iter().any(|x| x.code == "unauthorized-endorser"));
+        let v = evaluate_endorsement_quorum(&p, &fa, &[e1]);
         assert!(v.is_empty());
     }
 }
