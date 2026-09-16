@@ -95,7 +95,7 @@ Keys are PKCS#8 PEM, written with owner-only (`0600`) permissions.
 Loading refuses group/other-readable key files — `chmod 600` them if you
 moved them around. Deterministic fixture keys: add
 `--seed-hex <64-hex-chars>`. Encrypted keys: add `--encrypt` (prompts with
-echo disabled; see §9).
+echo disabled; see §15).
 
 ### 3.2 Create the Frame
 
@@ -618,7 +618,66 @@ verified, a result truthful, or anything causal. Salt reuse across fields,
 low-entropy salts, or leaking `salts.json` destroys hiding completely —
 tooling warns, discipline does the rest.
 
-## 13. Frame-origin — read this
+## 13. Revocation and freshness: compromise response
+
+Signatures made by a compromised key stay mathematically valid forever —
+revocation is a *policy* judgment, never a cryptographic one.
+
+### Revoking
+
+A revocation authority (typically an offline root named in policy) signs
+the compromised DIDs:
+
+```bash
+dpp revoke --revoke did:key:z6Mk… --reason "Exfiltrated in INC-5520." \
+  --key root.key --output rev-2026-09.dpp.json
+
+dpp policy --decision d.dpp.json --frame f.dpp.json … \
+  --policy p.json --revocation rev-2026-09.dpp.json
+```
+
+Policy (`dpp-policy/1.4`):
+
+```json
+{"policy_version": "dpp-policy/1.4",
+ "revocation_authorities": ["did:key:z6Mk…root…"],
+ "max_anchor_depth": 1000,
+ "require_transparency_inclusion": true}
+```
+
+- Only lists from **listed** authorities count; others are ignored (not
+  errors). Multiple files union by DID. Revocations are monotonic — no
+  expiry, no un-revoke.
+- Every DID in the verified graph is checked: frame authority, decision
+  actor, transitive parents, approvers, counted endorsers. Hits yield
+  `revoked-actor` naming the DID (exit 3).
+- Self-revocation by the compromised key is meaningless and doesn't exist
+  as a mechanism. A forged or broken list fails closed (exit 1).
+
+### Freshness without trusted time
+
+`max_anchor_depth` counts *positions*, never timestamps: the root
+decision's anchor must be within the last N log entries
+(`log_size - index <= N`). Backdating a position requires rewriting
+history, which consistency proofs detect. No wall-clock `max_age` exists
+anywhere — asserted timestamps can't honestly support expiry. The rule
+needs the same `--transparency-log`; a missing log is a violation
+(`stale-anchor`), not a usage error. Only the root anchor is depth-checked;
+old-but-valid ancestors are covered by inclusion, not depth.
+
+### Compromise runbook
+
+1. Confirm scope: which DIDs, which attestations they signed.
+2. Authority signs a revocation list (reason + incident reference).
+3. Distribute the list to every verifier deployment (it travels as a file,
+   like keys — freshness of revocation *data* is your distribution
+   problem; say so in your incident notes).
+4. Rotate: generate a new DID, update every authorized list, anchor the new
+   DID's first appearance for first-seen evidence.
+5. Remember: old attestations remain valid history. Revocation is not
+   erasure — never present it as such.
+
+## 14. Frame-origin — read this
 
 A signed Frame can omit candidates, and no verifier can detect that:
 
@@ -636,7 +695,7 @@ step.
 
 ---
 
-## 14. Key management
+## 15. Key management
 
 | Form | Notes |
 |---|---|
@@ -654,7 +713,7 @@ policy layer above the verifier.
 
 ---
 
-## 15. Machine-readable output
+## 16. Machine-readable output
 
 ```bash
 dpp verify decision.dpp.json --kind decision --frame frame.dpp.json \
@@ -669,7 +728,7 @@ Warnings never flip `valid`. Fields that don't apply (`counts` for frames,
 
 ---
 
-## 16. Troubleshooting
+## 17. Troubleshooting
 
 | Symptom | Likely cause |
 |---|---|
@@ -691,7 +750,7 @@ source files; verification is byte-strict by design.
 
 ---
 
-## 17. Reproducibility
+## 18. Reproducibility
 
 - `--timestamp <unix-seconds>` on `frame`/`approve` overrides wall-clock time
   for fixtures. (`sign` accepts it but never serializes it.)
@@ -701,7 +760,7 @@ source files; verification is byte-strict by design.
   `examples/orchestrated-agent/run.sh`, which diffs fresh output against
   golden files byte-for-byte).
 
-## 18. Command quick reference
+## 19. Command quick reference
 
 ```bash
 dpp keygen  --output <key> [--seed-hex <64hex>] [--type ed25519] [--encrypt]
@@ -732,4 +791,6 @@ dpp disclose --redaction <f> --salts <f> --decision <f>
             [--linked <f> --linked-salts <f> --linked-decision <f>]
             [--reveal <field> ...] [--prove-open <field> ...]
             [--dleq <A=B> ...] --output <f>
+dpp revoke --revoke <did> ... [--reason <t>] --key <k>
+            [--authority-type ...] [--timestamp <u>] --output <f>
 ```

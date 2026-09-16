@@ -38,6 +38,17 @@ pub fn expected_transparency_subject(root: &str) -> Result<Value, VerifyError> {
     Ok(json!([{"name": "transparency-root", "digest": {"sha256": hex}}]))
 }
 
+/// Revocation-list subject: content-addressed over the sorted revoked set.
+pub fn expected_revocation_subject(set_hash: &str) -> Result<Value, VerifyError> {
+    let hex = set_hash
+        .strip_prefix("sha256:")
+        .ok_or_else(|| VerifyError::HashBindingError("set hash must be sha256-prefixed".into()))?;
+    if !is_bare_hex64(hex) {
+        return Err(VerifyError::HashBindingError("bad set hash hex".into()));
+    }
+    Ok(json!([{"name": "revocation-list", "digest": {"sha256": hex}}]))
+}
+
 /// Subject must be exactly one entry with exactly name+digest{sha256}.
 pub fn check_subject(actual: &Value, expected: &Value) -> Result<(), VerifyError> {
     // Structural gate first for a precise error category.

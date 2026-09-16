@@ -1906,6 +1906,7 @@ The reference implementation applies the following resolved choices to the froze
 36. Counterfactuals (§49, additive `counterfactual/v1`): signed alternate-execution claims (premise candidate + operation, committed result) bound to an exact Decision hash, verified under `--kind counterfactual` with premise closure and result resolution. Emission stays programmatic-only (the §45 CLI ban is reaffirmed); causal-proof labeling is prohibited.
 37. Selective disclosure (§50): salted redaction transport (`redaction/v1` attestation, closed concealable-field list, salts as secret key material) plus Ristretto Schnorr/DLEQ equality proofs over a `dpp-disclosure/1.0` package, verified under `--kind disclosure`. No withheld-subgraph validity proofs, no range proofs; salt reuse or leakage destroys hiding.
 38. Endorsement quorum (§46.6, `dpp-policy/1.2`): threshold agreement over fully-verified frame endorsements with DID-distinct counting, self-endorsement exclusion, and optional endorser allow-list. Threshold *signing* (`frame/v2`) is deliberately deferred with rationale recorded in-spec.
+39. Revocation story (§46.8, `dpp-policy/1.4`): authority-signed revocation lists (listed authorities only; monotonic; self-revocation meaningless), whole-graph revoked-actor enforcement, log-depth freshness without wall clocks, and docs-only rotation (revocation is not erasure).
 39. Transparency++ (§47.5/§47.6, §46.7): RFC 6962 consistency proofs via dual-mode `dpp transparency consistency` (prefix validation on emit, exact-size binding), witness-cosigned roots (`witness/v1`, genesis log-id, stale/cross-log fail-closed), and whole-graph `require_transparency_inclusion` (`dpp-policy/1.3`, CLI-supplied log, per-missing-hash violations).
 
 ---
@@ -2109,6 +2110,123 @@ Violation codes: `unauthorized-frame-authority`,
 ---
 
 
+## 46.6 Endorsement quorum (`dpp-policy/1.2`)
+
+Threshold *agreement* over frame endorsements (§48): a policy demands that
+at least `count` distinct endorsers countersigned the bound frame. This
+detects lack of independent agreement; it does not prevent unilateral
+frame creation (see design note below).
+
+```json
+{
+  "policy_version": "dpp-policy/1.2",
+  "endorsement_quorum": {
+    "count": 2,
+    "authorized_endorsers": ["did:key:z6Mk…"]
+  }
+}
+```
+
+- `count` (integer ≥ 1, required when the object is present).
+  `authorized_endorsers` (optional non-empty DID array): when present, only
+  listed endorsers count. Every entry MUST be wellformed offline Ed25519
+  `did:key`.
+- Each counted endorsement MUST fully verify (`--kind endorsement` against
+  the bound frame, artifact rules honored when `--artifacts` is supplied).
+  An unverifiable endorsement fails closed (verification failure, exit 1),
+  never silently uncounted. In particular, a supplied endorsement bound to
+  a *different* frame is an operator error (missing-frame failure), not a
+  quiet skip: explicit inputs are never silently dropped.
+- Distinctness counts **endorser DIDs**: one endorser signing twice counts
+  once.
+- **Self-endorsement exclusion**: an endorsement whose endorser DID equals
+  the frame authority DID verifies fine but MUST NOT count toward quorum —
+  otherwise the threshold is theater. Excluded endorsements are reported,
+  not errors.
+- Version contract (same precedent as §46.5): parsers accept `1.0` and
+  `1.1` unchanged; quorum fields under older versions are a parse error.
+- Violation codes: `endorsement-quorum-unmet`, `unauthorized-endorser`.
+  Exit code stays 3; §46.1–46.4 apply unchanged.
+
+### Design note: agreement vs. signing
+
+Threshold *signing* (a `frame/v2` predicate valid iff N-of-M listed
+authorities co-signed) would prevent unilateral frame creation, but costs
+a new predicate version, multi-signature verification, and version
+negotiation — cracking the frozen-v1 discipline for a property most
+deployments can get from agreement + allow-lists. This specification
+chooses threshold agreement and records threshold signing as deferred, to
+be revisited only if unilateral creation (rather than undetected agreement
+failure) becomes the threat to kill.
+
+## 47.5 Consistency proofs (RFC 6962 §2.1.2)
+
+A consistency proof shows the log at `old_size` is a prefix of the log at
+`new_size` — i.e. history was only appended to, never rewritten. Old trees
+are reconstructible from log prefixes, so proofs compute from the log
+alone:
+
+```bash
+# Emit: prove log[0..old_size) prefixes the current log
+dpp transparency consistency --log log.jsonl \
+  --old-root sha256:… --old-size 3 --output cproof.json
+# Verify a proof document
+dpp transparency consistency --log log.jsonl \
+  --old-root sha256:… --old-size 3 --proof cproof.json
+```
+
+Proof document (`dpp-consistency-proof/1.0`): exactly `proof_version`,
+`old_root`, `old_size`, `new_size`, `new_root`, `nodes[]` (bare hex,
+leaf-to-verification order per the RFC node set). Emitting first recomputes
+the prefix root and compares it to `--old-root`: a wrong old root is a
+failure (exit 1), never a proof of a lie. Verification recomputes both
+roots from the log and the node set and compares all four bindings
+(old/new root × old/new size). Any fork, rewrite, or truncation of the
+first `old_size` entries breaks verification. Proofs bind to exact sizes;
+after further appends, regenerate. Exit codes follow the transparency
+convention: `0` consistent · `1` inconsistent/invalid · `2` usage,
+malformed input, or resource-limit refusal.
+
+## 47.6 Witness-cosigned roots
+
+A witness attests it saw a particular log state. New additive predicate
+(`witness/v1`); v1 semantics untouched:
+
+```json
+{
+  "predicateType": "https://github.com/reallyunintended/dpp/predicate/witness/v1",
+  "predicate": {
+    "log_id": "sha256:<genesis entry bytes>",
+    "root": "sha256:<tree root>",
+    "tree_size": 42,
+    "witness": {"id": "did:key:z6Mk…", "type": "system"},
+    "statement": "Quarterly witness cosign.",
+    "timestamp": 1760000000
+  }
+}
+```
+
+- `log_id` is SHA256 of the first entry's canonical bytes (genesis
+  binding). It kills cross-log replay with no extra flags; empty logs are
+  unwitnessable by construction.
+- Subject is `{name: "transparency-root", digest: {sha256: <root-hex>}}`.
+  `statement` is optional, non-empty when present.
+
+```bash
+dpp witness-cosign --log log.jsonl --key witness.key \
+  [--statement "..."] --output w.dpp.json
+
+dpp verify w.dpp.json --kind witness --log log.jsonl
+```
+
+Signing recomputes root and size from the log; verification checks
+signature, canonicality, schema, subject, recomputes the log-id/root/size
+from the supplied `--log`, and compares all three. A witness for a stale
+root, a wrong size, or another log fails closed. Witnesses say nothing
+about entry *validity* — only that this witness saw that root at that
+size. Multi-witness operation is multiple attestations; quorum semantics
+over witnesses belong to policy, not here.
+
 ## 46.7 Transparency inclusion (`dpp-policy/1.3`)
 
 Whole-graph anchoring as an acceptance gate: the decision hash, its frame
@@ -2136,7 +2254,80 @@ dpp policy --decision d.dpp.json --frame f.dpp.json … \
 - What it proves: each committed hash existed in that log file at verify
   time. It proves nothing about log integrity (see §47 trust statement),
   entry validity, or who anchored what.
+## 46.8 Revocation and freshness (`dpp-policy/1.4`)
 
+Compromise response without trusted time and without touching the
+verifier: signatures made by a compromised key stay mathematically valid
+forever — revocation is a *policy* judgment layered above verification.
+
+### Revocation lists
+
+New additive predicate (`revocation/v1`); v1 semantics untouched:
+
+```json
+{
+  "predicateType": "https://github.com/reallyunintended/dpp/predicate/revocation/v1",
+  "predicate": {
+    "revocation_authority": {"id": "did:key:z6Mk…", "type": "system"},
+    "revoked": ["did:key:z6Mk…", "did:key:z6Mk…"],
+    "reason": "Key material exfiltrated in incident INC-5520.",
+    "timestamp": 1760000000
+  }
+}
+```
+
+- `revoked` is a non-empty unique sorted DID array. `reason` is optional,
+  non-empty when present. Subject is `{name: "revocation-list", digest:
+  {sha256: <SHA256 over JCS(sorted revoked array)>}}` — content-addressed
+  and deterministic.
+- Trust root: policy names `revocation_authorities: [did…]`. A revocation
+  attestation counts ONLY if it fully verifies AND its authority is listed.
+  Self-revocation signed by the compromised key itself is meaningless (an
+  attacker does not self-revoke) and is therefore not a mechanism: there is
+  no special self path, only listed authorities.
+- Revocations are monotonic: once revoked, always revoked. Multiple files
+  union by DID. No expiry on revocation entries; freshness of revocation
+  *data* (how recently the operator fetched it) is the operator's problem
+  and is stated as such wherever revocations are documented.
+
+```bash
+dpp policy --decision d.dpp.json --frame f.dpp.json … \
+  --policy p.json --revocation rev-2026-09.json [--revocation older.json]
+```
+
+Enforcement scope: **every DID in the verified graph** — frame authority,
+decision actor, transitive parent actors, approval actors, counted
+endorsers. Any hit yields a `revoked-actor` violation naming the DID
+(exit 3). Unlisted-authority lists are ignored (with no error — an
+organization may hold several authorities' lists and supply the relevant
+subset).
+
+### Freshness without trusted time
+
+```json
+{"policy_version": "dpp-policy/1.4",
+ "require_transparency_inclusion": true,
+ "max_anchor_depth": 1000}
+```
+
+The root decision's anchor index in the supplied log must satisfy
+`log_size - index <= max_anchor_depth` (non-negative integer). Position,
+never timestamps: the log operator controls ordering but backdating a
+position requires rewriting history, which consistency proofs detect.
+Applies to the root decision anchor only — depth composes badly across
+old-but-valid ancestors (documented limitation, not a bug). No wall-clock
+`max_age` exists anywhere in this specification, deliberately: asserted
+timestamps cannot honestly support expiry. Missing log with either rule
+set is a violation, not a usage error.
+
+### Lost keys (guidance, not protocol)
+
+Rotation is an organizational ceremony, not cryptography: generate a new
+DID, update every authorized list, anchor the new DID's first appearance
+in the transparency log for first-seen evidence. Old attestations remain
+valid history — revocation is not erasure, and MUST NOT be presented as
+such. There is deliberately no rotation attestation: pre-loss it adds
+nothing over a list update, post-loss its signer is gone.
 
 # 47. Transparency Log
 
@@ -2495,120 +2686,3 @@ revealed digests, and every attached proof.
 - Salt reuse across fields, low-entropy salts, or committing `salts.json`
   to any shared store destroys hiding completely. Tooling warns; discipline
   does the rest.
-
-## 46.6 Endorsement quorum (`dpp-policy/1.2`)
-
-Threshold *agreement* over frame endorsements (§48): a policy demands that
-at least `count` distinct endorsers countersigned the bound frame. This
-detects lack of independent agreement; it does not prevent unilateral
-frame creation (see design note below).
-
-```json
-{
-  "policy_version": "dpp-policy/1.2",
-  "endorsement_quorum": {
-    "count": 2,
-    "authorized_endorsers": ["did:key:z6Mk…"]
-  }
-}
-```
-
-- `count` (integer ≥ 1, required when the object is present).
-  `authorized_endorsers` (optional non-empty DID array): when present, only
-  listed endorsers count. Every entry MUST be wellformed offline Ed25519
-  `did:key`.
-- Each counted endorsement MUST fully verify (`--kind endorsement` against
-  the bound frame, artifact rules honored when `--artifacts` is supplied).
-  An unverifiable endorsement fails closed (verification failure, exit 1),
-  never silently uncounted. In particular, a supplied endorsement bound to
-  a *different* frame is an operator error (missing-frame failure), not a
-  quiet skip: explicit inputs are never silently dropped.
-- Distinctness counts **endorser DIDs**: one endorser signing twice counts
-  once.
-- **Self-endorsement exclusion**: an endorsement whose endorser DID equals
-  the frame authority DID verifies fine but MUST NOT count toward quorum —
-  otherwise the threshold is theater. Excluded endorsements are reported,
-  not errors.
-- Version contract (same precedent as §46.5): parsers accept `1.0` and
-  `1.1` unchanged; quorum fields under older versions are a parse error.
-- Violation codes: `endorsement-quorum-unmet`, `unauthorized-endorser`.
-  Exit code stays 3; §46.1–46.4 apply unchanged.
-
-### Design note: agreement vs. signing
-
-Threshold *signing* (a `frame/v2` predicate valid iff N-of-M listed
-authorities co-signed) would prevent unilateral frame creation, but costs
-a new predicate version, multi-signature verification, and version
-negotiation — cracking the frozen-v1 discipline for a property most
-deployments can get from agreement + allow-lists. This specification
-chooses threshold agreement and records threshold signing as deferred, to
-be revisited only if unilateral creation (rather than undetected agreement
-failure) becomes the threat to kill.
-
-## 47.5 Consistency proofs (RFC 6962 §2.1.2)
-
-A consistency proof shows the log at `old_size` is a prefix of the log at
-`new_size` — i.e. history was only appended to, never rewritten. Old trees
-are reconstructible from log prefixes, so proofs compute from the log
-alone:
-
-```bash
-# Emit: prove log[0..old_size) prefixes the current log
-dpp transparency consistency --log log.jsonl \
-  --old-root sha256:… --old-size 3 --output cproof.json
-# Verify a proof document
-dpp transparency consistency --log log.jsonl \
-  --old-root sha256:… --old-size 3 --proof cproof.json
-```
-
-Proof document (`dpp-consistency-proof/1.0`): exactly `proof_version`,
-`old_root`, `old_size`, `new_size`, `new_root`, `nodes[]` (bare hex,
-leaf-to-verification order per the RFC node set). Emitting first recomputes
-the prefix root and compares it to `--old-root`: a wrong old root is a
-failure (exit 1), never a proof of a lie. Verification recomputes both
-roots from the log and the node set and compares all four bindings
-(old/new root × old/new size). Any fork, rewrite, or truncation of the
-first `old_size` entries breaks verification. Proofs bind to exact sizes;
-after further appends, regenerate. Exit codes follow the transparency
-convention: `0` consistent · `1` inconsistent/invalid · `2` usage,
-malformed input, or resource-limit refusal.
-
-## 47.6 Witness-cosigned roots
-
-A witness attests it saw a particular log state. New additive predicate
-(`witness/v1`); v1 semantics untouched:
-
-```json
-{
-  "predicateType": "https://github.com/reallyunintended/dpp/predicate/witness/v1",
-  "predicate": {
-    "log_id": "sha256:<genesis entry bytes>",
-    "root": "sha256:<tree root>",
-    "tree_size": 42,
-    "witness": {"id": "did:key:z6Mk…", "type": "system"},
-    "statement": "Quarterly witness cosign.",
-    "timestamp": 1760000000
-  }
-}
-```
-
-- `log_id` is SHA256 of the first entry's canonical bytes (genesis
-  binding). It kills cross-log replay with no extra flags; empty logs are
-  unwitnessable by construction.
-- Subject is `{name: "transparency-root", digest: {sha256: <root-hex>}}`.
-  `statement` is optional, non-empty when present.
-
-```bash
-dpp witness-cosign --log log.jsonl --key witness.key \
-  [--statement "..."] --output w.dpp.json
-
-dpp verify w.dpp.json --kind witness --log log.jsonl
-```
-
-Signing recomputes root and size from the log; verification checks
-signature, canonicality, schema, subject, recomputes the log-id/root/size
-from the supplied `--log`, and compares all three. A witness for a stale
-root, a wrong size, or another log fails closed. Witnesses say nothing
-about entry *validity* — only that this witness saw that root at that
-size. Multi-witness operation is multiple attestations; quorum semantics
-over witnesses belong to policy, not here.

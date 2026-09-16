@@ -32,6 +32,8 @@ pub enum Command {
     WitnessCosign(WitnessCosignArgs),
     /// Build a disclosure package from a redaction attestation + salts.
     Disclose(DiscloseArgs),
+    /// Sign a revocation list as a revocation authority.
+    Revoke(RevokeArgs),
     // NOTE: `dpp sign` uses an order-sensitive reject-scope grammar and is
     // parsed manually (see sign::parse_sign_args); main() intercepts it
     // before clap.
@@ -171,6 +173,9 @@ pub struct PolicyArgs {
     /// Transparency log for the transparency-inclusion rule.
     #[arg(long, name = "transparency-log")]
     pub transparency_log: Option<PathBuf>,
+    /// Revocation lists; repeatable. Only listed authorities count.
+    #[arg(long)]
+    pub revocation: Vec<PathBuf>,
     /// Output format: text | json.
     #[arg(long, default_value = "text")]
     pub format: String,
@@ -378,6 +383,28 @@ pub struct WitnessCosignArgs {
     /// Optional non-empty statement.
     #[arg(long)]
     pub statement: Option<String>,
+    /// Unix timestamp override (default: now).
+    #[arg(long)]
+    pub timestamp: Option<i64>,
+    /// Output envelope path.
+    #[arg(long)]
+    pub output: Option<PathBuf>,
+}
+
+#[derive(Debug, Parser)]
+pub struct RevokeArgs {
+    /// Revoked DID(s); repeatable, at least one required.
+    #[arg(long)]
+    pub revoke: Vec<String>,
+    /// Optional non-empty reason.
+    #[arg(long)]
+    pub reason: Option<String>,
+    /// Signing (revocation authority) key.
+    #[arg(long)]
+    pub key: Option<PathBuf>,
+    /// Authority type: human | ai | system.
+    #[arg(long, name = "authority-type", default_value = "system")]
+    pub authority_type: String,
     /// Unix timestamp override (default: now).
     #[arg(long)]
     pub timestamp: Option<i64>,

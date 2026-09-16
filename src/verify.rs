@@ -239,6 +239,24 @@ fn verify_single_node(raw: &[u8], path: &Path, kind: Kind) -> Result<SingleNode,
                 vec!["subject projection valid"],
             )
         }
+        Kind::Revocation => {
+            let rp = crate::revocation::RevocationPredicate::parse(&parsed.predicate)?;
+            let did = rp.revocation_authority.id.clone();
+            let atype = rp.revocation_authority.actor_type.as_str().to_string();
+            let pubkey = crate::identity::parse_did_key(&did)?;
+            crate::dsse::verify_envelope(&env, &did, &pubkey)?;
+            let canon = crate::canonical::jcs_canonicalize(&stmt.value)?;
+            if canon.as_slice() != env.payload.as_slice() {
+                return Err(VerifyError::CanonicalityError(
+                    "payload is not RFC 8785 canonical".into(),
+                ));
+            }
+            // Report hash is the revoked-set hash; subject must equal it.
+            let set_hash = crate::revocation::revoked_set_hash(&rp.revoked)?;
+            let expected = crate::projection::expected_revocation_subject(&set_hash)?;
+            crate::projection::check_subject(&parsed.subject, &expected)?;
+            (did, atype, set_hash, vec!["subject projection valid"])
+        }
     };
 
     let mut ok_lines = vec![
@@ -302,33 +320,35 @@ fn verify_single_node(raw: &[u8], path: &Path, kind: Kind) -> Result<SingleNode,
             },
             predicate_value: Value::Null,
         }),
-        // Endorsements, counterfactuals, redactions, and witnesses are never
-        // indexed into the decision graph; their verify_file arms resolve
-        // references directly.
-        Kind::Endorsement | Kind::Counterfactual | Kind::Redaction | Kind::Witness => {
-            IndexedNode::Decision(IndexedDecision {
-                path: path.to_path_buf(),
-                decision_hash: content_hash.clone(),
+        // Endorsements, counterfactuals, redactions, witnesses, and
+        // revocations are never indexed into the decision graph; their
+        // verify_file arms resolve references directly.
+        Kind::Endorsement
+        | Kind::Counterfactual
+        | Kind::Redaction
+        | Kind::Witness
+        | Kind::Revocation => IndexedNode::Decision(IndexedDecision {
+            path: path.to_path_buf(),
+            decision_hash: content_hash.clone(),
+            frame_hash: content_hash.clone(),
+            parents: vec![],
+            predicate: crate::decision::DecisionPredicate {
                 frame_hash: content_hash.clone(),
-                parents: vec![],
-                predicate: crate::decision::DecisionPredicate {
-                    frame_hash: content_hash.clone(),
-                    decision_actor: crate::decision::DecisionActor {
-                        id: actor_id.clone(),
-                        actor_type: crate::model::ActorType::Human,
-                    },
-                    outcome: crate::decision::Outcome {
-                        selected: String::new(),
-                    },
-                    rejections: None,
-                    unresolved: None,
-                    evaluations: None,
-                    execution_context: None,
-                    parent_decisions: None,
+                decision_actor: crate::decision::DecisionActor {
+                    id: actor_id.clone(),
+                    actor_type: crate::model::ActorType::Human,
                 },
-                predicate_value: Value::Null,
-            })
-        }
+                outcome: crate::decision::Outcome {
+                    selected: String::new(),
+                },
+                rejections: None,
+                unresolved: None,
+                evaluations: None,
+                execution_context: None,
+                parent_decisions: None,
+            },
+            predicate_value: Value::Null,
+        }),
     };
     Ok(SingleNode {
         node,
@@ -948,6 +968,13 @@ pub fn verify_envelope_bytes(
                 ok_lines.push("witness binding valid".into());
                 Ok((None, None, None, false))
             }
+            Kind::Revocation => {
+                // Revocation lists bind nothing further: signature,
+                // canonicality, schema, and subject were established at
+                // single-node time. Enforcement happens in policy.
+                ok_lines.push("revocation binding valid".into());
+                Ok((None, None, None, false))
+            }
         }
     })();
 
@@ -1018,6 +1045,7 @@ pub fn render_text_report(rep: &Report, ok_lines: &[&str]) -> String {
             Kind::Counterfactual => "Counterfactual",
             Kind::Redaction => "Redaction",
             Kind::Witness => "Witness",
+            Kind::Revocation => "Revocation",
         };
         s.push_str(&format!(
             "\n[PASS] DPP {noun} Attestation is authentic and internally consistent.\n"
@@ -1144,6 +1172,17 @@ pub fn ok_lines_for(kind: Kind) -> Vec<&'static str> {
             "Statement is RFC 8785 canonical",
             "subject projection valid",
             "witness binding valid",
+        ],
+        Kind::Revocation => vec![
+            "DSSE envelope valid",
+            "payload type valid",
+            "in-toto Statement valid",
+            "DPP predicate type valid",
+            "DSSE signature valid",
+            "actor identity matches signing key",
+            "Statement is RFC 8785 canonical",
+            "subject projection valid",
+            "revocation binding valid",
         ],
     }
 }

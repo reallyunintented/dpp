@@ -17,6 +17,7 @@ pub mod model;
 pub mod policy;
 pub mod projection;
 pub mod redaction;
+pub mod revocation;
 pub mod sign;
 pub mod transparency;
 pub mod verify;

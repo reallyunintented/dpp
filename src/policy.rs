@@ -11,6 +11,7 @@ pub const POLICY_VERSION: &str = "dpp-policy/1.0";
 pub const POLICY_VERSION_11: &str = "dpp-policy/1.1";
 pub const POLICY_VERSION_12: &str = "dpp-policy/1.2";
 pub const POLICY_VERSION_13: &str = "dpp-policy/1.3";
+pub const POLICY_VERSION_14: &str = "dpp-policy/1.4";
 pub const MAX_POLICY_BYTES: usize = 1024 * 1024;
 
 #[derive(Debug, Clone, Default)]
@@ -41,6 +42,9 @@ pub struct Policy {
     pub endorsement_quorum: Option<EndorsementQuorumRule>,
     pub is_v13: bool,
     pub require_transparency_inclusion: bool,
+    pub is_v14: bool,
+    pub revocation_authorities: Vec<String>,
+    pub max_anchor_depth: Option<u64>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -58,9 +62,10 @@ impl Violation {
     }
 }
 
-/// Strict policy-document parse: `policy_version` 1.0–1.3, correct types,
+/// Strict policy-document parse: `policy_version` 1.0–1.4, correct types,
 /// no nulls, no unknown fields. Trust fields (§46.5) require ≥1.1, quorum
-/// fields (§46.6) require 1.2, transparency inclusion (§46.7) requires 1.3.
+/// fields (§46.6) require 1.2, transparency inclusion (§46.7) requires 1.3,
+/// revocation and depth (§46.8) require 1.4.
 pub fn parse_policy(value: &Value) -> Result<Policy, VerifyError> {
     let obj = value
         .as_object()
@@ -80,6 +85,8 @@ pub fn parse_policy(value: &Value) -> Result<Policy, VerifyError> {
                 | "approval_quorum"
                 | "endorsement_quorum"
                 | "require_transparency_inclusion"
+                | "revocation_authorities"
+                | "max_anchor_depth"
         ) {
             return Err(VerifyError::ParseError(format!(
                 "unknown policy field: {k}"
@@ -94,6 +101,7 @@ pub fn parse_policy(value: &Value) -> Result<Policy, VerifyError> {
         && version != POLICY_VERSION_11
         && version != POLICY_VERSION_12
         && version != POLICY_VERSION_13
+        && version != POLICY_VERSION_14
     {
         return Err(VerifyError::UnsupportedError(format!(
             "unsupported policy version: {version}"
@@ -101,9 +109,13 @@ pub fn parse_policy(value: &Value) -> Result<Policy, VerifyError> {
     }
     let is_v11 = version == POLICY_VERSION_11
         || version == POLICY_VERSION_12
-        || version == POLICY_VERSION_13;
-    let is_v12 = version == POLICY_VERSION_12 || version == POLICY_VERSION_13;
-    let is_v13 = version == POLICY_VERSION_13;
+        || version == POLICY_VERSION_13
+        || version == POLICY_VERSION_14;
+    let is_v12 = version == POLICY_VERSION_12
+        || version == POLICY_VERSION_13
+        || version == POLICY_VERSION_14;
+    let is_v13 = version == POLICY_VERSION_13 || version == POLICY_VERSION_14;
+    let is_v14 = version == POLICY_VERSION_14;
     let has_trust = [
         "authorized_frame_authorities",
         "authorized_decision_actors",
@@ -129,6 +141,13 @@ pub fn parse_policy(value: &Value) -> Result<Policy, VerifyError> {
             "transparency inclusion requires policy_version dpp-policy/1.3".into(),
         ));
     }
+    if (obj.contains_key("revocation_authorities") || obj.contains_key("max_anchor_depth"))
+        && !is_v14
+    {
+        return Err(VerifyError::ParseError(
+            "revocation and depth rules require policy_version dpp-policy/1.4".into(),
+        ));
+    }
     let mut policy = Policy::default();
     if let Some(v) = obj.get("max_unresolved") {
         let n = v.as_u64().ok_or_else(|| {
@@ -149,6 +168,8 @@ pub fn parse_policy(value: &Value) -> Result<Policy, VerifyError> {
     policy.is_v11 = is_v11;
     policy.is_v12 = is_v12;
     policy.is_v13 = is_v13;
+    policy.is_v14 = is_v14;
+    policy.is_v14 = is_v14;
     if let Some(v) = obj.get("require_transparency_inclusion") {
         policy.require_transparency_inclusion = v.as_bool().ok_or_else(|| {
             VerifyError::ParseError("require_transparency_inclusion must be a boolean".into())
@@ -308,6 +329,32 @@ pub fn parse_policy(value: &Value) -> Result<Policy, VerifyError> {
             rule.actor_type = Some(crate::model::ActorType::parse(s)?);
         }
         policy.approval_quorum = Some(rule);
+    }
+    if let Some(v) = obj.get("revocation_authorities") {
+        let arr = v.as_array().ok_or_else(|| {
+            VerifyError::ParseError("revocation_authorities must be an array".into())
+        })?;
+        if arr.is_empty() {
+            return Err(VerifyError::ParseError(
+                "revocation_authorities must be non-empty".into(),
+            ));
+        }
+        let mut dids = Vec::with_capacity(arr.len());
+        for d in arr {
+            let s = d.as_str().ok_or_else(|| {
+                VerifyError::ParseError("revocation_authorities entries must be strings".into())
+            })?;
+            crate::identity::check_did_key_wellformed(s)
+                .map_err(|_| VerifyError::ParseError(format!("not a did:key: {s}")))?;
+            dids.push(s.to_string());
+        }
+        policy.revocation_authorities = dids;
+    }
+    if let Some(v) = obj.get("max_anchor_depth") {
+        let n = v.as_u64().ok_or_else(|| {
+            VerifyError::ParseError("max_anchor_depth must be a non-negative integer".into())
+        })?;
+        policy.max_anchor_depth = Some(n);
     }
     Ok(policy)
 }
@@ -729,4 +776,89 @@ pub fn evaluate_transparency_inclusion(
         ));
     }
     out
+}
+
+/// Evaluate revocation: every DID observed anywhere in the verified graph
+/// must be absent from the union of listed-authority revocation sets.
+/// One violation per hit.
+pub fn evaluate_revocations(
+    graph_dids: &[String],
+    revoked: &std::collections::HashSet<String>,
+) -> Vec<Violation> {
+    let mut out = Vec::new();
+    let mut seen = std::collections::HashSet::new();
+    for did in graph_dids {
+        if revoked.contains(did) && seen.insert(did.clone()) {
+            out.push(Violation::new(
+                "revoked-actor",
+                format!("actor is revoked: {did}"),
+            ));
+        }
+    }
+    out
+}
+
+/// Evaluate log-depth freshness for the root decision anchor:
+/// `log_size - anchor_index <= max_depth`.
+pub fn evaluate_anchor_depth(
+    anchor_index: Option<u64>,
+    log_size: u64,
+    max_depth: u64,
+) -> Vec<Violation> {
+    match anchor_index {
+        Some(idx) if log_size >= idx && log_size - idx <= max_depth => vec![],
+        Some(idx) => vec![Violation::new(
+            "stale-anchor",
+            format!("anchor at index {idx} is deeper than {max_depth} in size-{log_size} log"),
+        )],
+        None => vec![Violation::new(
+            "stale-anchor",
+            "decision anchor missing from log".to_string(),
+        )],
+    }
+}
+
+#[cfg(test)]
+mod revocation_tests {
+    use super::*;
+
+    #[test]
+    fn v14_gates() {
+        assert!(parse_policy(&serde_json::json!({
+            "policy_version": POLICY_VERSION_13,
+            "revocation_authorities": [],
+        }))
+        .is_err());
+        let p = parse_policy(&serde_json::json!({
+            "policy_version": POLICY_VERSION_14,
+            "revocation_authorities": [
+                "did:key:z6MkhaXgBZDvotDkT6LaY9WcxwqvYhommEddoP8rmLzyH8o8"
+            ],
+            "max_anchor_depth": 100,
+        }))
+        .unwrap();
+        assert!(p.is_v14);
+        assert_eq!(p.max_anchor_depth, Some(100));
+    }
+
+    #[test]
+    fn revoked_hits_and_depth_math() {
+        let revoked: std::collections::HashSet<String> =
+            ["did:key:z6MkhaXgBZDvotDkT6LaY9WcxwqvYhommEddoP8rmLzyH8o8".to_string()]
+                .into_iter()
+                .collect();
+        let v = evaluate_revocations(
+            &["did:key:z6MkhaXgBZDvotDkT6LaY9WcxwqvYhommEddoP8rmLzyH8o8".to_string()],
+            &revoked,
+        );
+        assert!(v.iter().any(|x| x.code == "revoked-actor"));
+        assert!(evaluate_revocations(
+            &["did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH".to_string()],
+            &revoked
+        )
+        .is_empty());
+        assert!(evaluate_anchor_depth(Some(90), 100, 10).is_empty());
+        assert!(!evaluate_anchor_depth(Some(89), 100, 10).is_empty());
+        assert!(!evaluate_anchor_depth(None, 100, 10).is_empty());
+    }
 }

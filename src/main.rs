@@ -24,6 +24,7 @@ fn main() -> ExitCode {
         Command::Endorse(args) => run_endorse(args),
         Command::WitnessCosign(args) => run_witness_cosign(args),
         Command::Disclose(args) => run_disclose(args),
+        Command::Revoke(args) => run_revoke(args),
     }
 }
 
@@ -453,6 +454,7 @@ fn run_policy(args: dpp::cli::PolicyArgs) -> ExitCode {
     }
     // 6. Endorsement quorum (§46.6): each endorsement fully verified;
     // only endorsements of the bound frame count; failures close the run.
+    let mut counted_endorsers: Vec<String> = Vec::new();
     if policy.endorsement_quorum.is_some() {
         let mut endorsers: Vec<String> = Vec::new();
         for end_path in &args.endorsement {
@@ -487,9 +489,12 @@ fn run_policy(args: dpp::cli::PolicyArgs) -> ExitCode {
             }
         }
         match bound_frame_authority(&opts.frame_paths, &decision.frame_hash) {
-            Ok(fa) => violations.extend(dpp::policy::evaluate_endorsement_quorum(
-                &policy, &fa, &endorsers,
-            )),
+            Ok(fa) => {
+                counted_endorsers = endorsers.clone();
+                violations.extend(dpp::policy::evaluate_endorsement_quorum(
+                    &policy, &fa, &endorsers,
+                ));
+            }
             Err(e) => {
                 let _ = writeln!(std::io::stderr(), "[FAIL] {e}");
                 return ExitCode::from(1);
@@ -497,6 +502,9 @@ fn run_policy(args: dpp::cli::PolicyArgs) -> ExitCode {
         }
     }
     // 7. Transparency inclusion (§46.7): whole verified graph anchored.
+    // The anchored index map is retained for the depth rule below.
+    let mut anchor_index: std::collections::HashMap<String, u64> = std::collections::HashMap::new();
+    let mut log_size: u64 = 0;
     if policy.require_transparency_inclusion {
         let log_path = match &args.transparency_log {
             Some(p) => p.clone(),
@@ -512,9 +520,13 @@ fn run_policy(args: dpp::cli::PolicyArgs) -> ExitCode {
         };
         match transparency_graph_hashes(&decision, &opts) {
             Ok(required) => match read_anchored_hashes(&log_path) {
-                Ok(anchored) => violations.extend(dpp::policy::evaluate_transparency_inclusion(
-                    &required, &anchored,
-                )),
+                Ok((anchored, index, size)) => {
+                    anchor_index = index;
+                    log_size = size;
+                    violations.extend(dpp::policy::evaluate_transparency_inclusion(
+                        &required, &anchored,
+                    ));
+                }
                 Err(e) => {
                     let _ = writeln!(std::io::stderr(), "[FAIL] {e}");
                     return ExitCode::from(e.exit_code() as u8);
@@ -524,6 +536,110 @@ fn run_policy(args: dpp::cli::PolicyArgs) -> ExitCode {
                 let _ = writeln!(std::io::stderr(), "[FAIL] {e}");
                 return ExitCode::from(1);
             }
+        }
+    }
+    // 8. Revocation (§46.8): listed-authority lists unioned; every graph
+    // DID checked. Unlisted authorities' lists are ignored, not errors.
+    if !policy.revocation_authorities.is_empty() {
+        let mut revoked: std::collections::HashSet<String> = std::collections::HashSet::new();
+        for rev_path in &args.revocation {
+            let raw = match std::fs::read(rev_path) {
+                Ok(b) => b,
+                Err(e) => {
+                    let _ = writeln!(
+                        std::io::stderr(),
+                        "[FAIL] cannot read {}: {e}",
+                        rev_path.display()
+                    );
+                    return ExitCode::from(2);
+                }
+            };
+            let ropts = VerifyOptions {
+                kind: Kind::Revocation,
+                frame_paths: vec![],
+                frame_context_paths: vec![],
+                parent_paths: vec![],
+                decision_path_for_approval: None,
+                artifacts_dir: None,
+                transparency_log: None,
+            };
+            match dpp::verify::verify_envelope_bytes(&raw, rev_path, &ropts) {
+                Ok(r) if r.valid => {
+                    if policy.revocation_authorities.contains(&r.actor_id) {
+                        match load_verified_predicate_from(&raw)
+                            .ok()
+                            .and_then(|v| dpp::revocation::RevocationPredicate::parse(&v).ok())
+                        {
+                            Some(rp) => {
+                                revoked.extend(rp.revoked.iter().cloned());
+                            }
+                            None => {
+                                let _ = writeln!(
+                                    std::io::stderr(),
+                                    "[FAIL] cannot parse revocation {}",
+                                    rev_path.display()
+                                );
+                                return ExitCode::from(1);
+                            }
+                        }
+                    }
+                }
+                Ok(r) => {
+                    let _ = writeln!(
+                        std::io::stderr(),
+                        "[FAIL] revocation {} does not verify: {}",
+                        rev_path.display(),
+                        r.errors.join("; ")
+                    );
+                    return ExitCode::from(1);
+                }
+                Err(e) => {
+                    let _ = writeln!(std::io::stderr(), "[FAIL] {e}");
+                    return ExitCode::from(e.exit_code() as u8);
+                }
+            }
+        }
+        violations.extend(dpp::policy::evaluate_revocations(
+            &policy_graph_dids(&decision, &opts, &approvals, &counted_endorsers),
+            &revoked,
+        ));
+    }
+    // 9. Anchor depth (§46.8): root decision anchor within max depth.
+    if let Some(max_depth) = policy.max_anchor_depth {
+        let decision_hash = match rep.decision_hash.clone() {
+            Some(h) => h,
+            None => {
+                let _ = writeln!(std::io::stderr(), "[FAIL] no decision hash available");
+                return ExitCode::from(1);
+            }
+        };
+        // Ensure the log was read (inclusion rule may be off).
+        if args.transparency_log.is_some() && log_size == 0 && anchor_index.is_empty() {
+            if let Some(lp) = &args.transparency_log {
+                match read_anchored_hashes(lp) {
+                    Ok((_, index, size)) => {
+                        anchor_index = index;
+                        log_size = size;
+                    }
+                    Err(e) => {
+                        let _ = writeln!(std::io::stderr(), "[FAIL] {e}");
+                        return ExitCode::from(e.exit_code() as u8);
+                    }
+                }
+            }
+        }
+        if args.transparency_log.is_none() {
+            violations.push(dpp::policy::Violation {
+                code: "stale-anchor".to_string(),
+                message: "policy requires anchor depth but no --transparency-log supplied"
+                    .to_string(),
+            });
+        } else {
+            violations.extend(dpp::policy::evaluate_anchor_depth(
+                anchor_index.get(&decision_hash).copied(),
+                log_size,
+                max_depth,
+            ));
         }
     }
     emit_policy_verdict(&rep, &violations, &args.format, missing_approval)
@@ -604,29 +720,7 @@ fn trust_inputs(
     approvals: &[dpp::approval::ApprovalPredicate],
 ) -> Result<dpp::policy::TrustInputs, VerifyError> {
     let frame_authority = bound_frame_authority(&opts.frame_paths, &decision.frame_hash)?;
-    // hash -> (actor, parents) over supplied parent files.
-    let mut map: std::collections::HashMap<String, (String, Vec<String>)> =
-        std::collections::HashMap::new();
-    for p in &opts.parent_paths {
-        let pred = load_verified_predicate(p)?;
-        let dp = dpp::decision::DecisionPredicate::parse(&pred)?;
-        map.insert(
-            dpp::decision::decision_hash(&pred)?,
-            (dp.decision_actor.id.clone(), dp.parents().to_vec()),
-        );
-    }
-    let mut seen = std::collections::HashSet::new();
-    let mut stack = decision.parents().to_vec();
-    let mut parent_actors = Vec::new();
-    while let Some(h) = stack.pop() {
-        if !seen.insert(h.clone()) {
-            continue;
-        }
-        if let Some((actor, parents)) = map.get(&h) {
-            parent_actors.push(actor.clone());
-            stack.extend(parents.iter().cloned());
-        }
-    }
+    let parent_actors = transitive_parent_actors(opts, decision.parents());
     Ok(dpp::policy::TrustInputs {
         frame_authority,
         decision_actor: decision.decision_actor.id.clone(),
@@ -1999,10 +2093,131 @@ fn decision_hash_of_predicate(
     dpp::decision::decision_hash(&v)
 }
 
-/// Anchored hash set from a transparency log file.
-fn read_anchored_hashes(
-    log_path: &std::path::Path,
-) -> Result<std::collections::HashSet<String>, VerifyError> {
+/// Transitive parent actors via content-hash closure over supplied parent
+/// files. Unresolvable hashes are skipped here (decision verification
+/// already guarantees resolvability of referenced parents).
+fn transitive_parent_actors(opts: &VerifyOptions, root_parents: &[String]) -> Vec<String> {
+    let mut map: std::collections::HashMap<String, (String, Vec<String>)> =
+        std::collections::HashMap::new();
+    for p in &opts.parent_paths {
+        let (Some(pred), Some(dp)) = load_verified_predicate(p)
+            .ok()
+            .and_then(|v| {
+                dpp::decision::DecisionPredicate::parse(&v)
+                    .ok()
+                    .map(|dp| (v, dp))
+            })
+            .unzip()
+        else {
+            continue;
+        };
+        let Ok(h) = dpp::decision::decision_hash(&pred) else {
+            continue;
+        };
+        map.insert(h, (dp.decision_actor.id.clone(), dp.parents().to_vec()));
+    }
+    let mut seen = std::collections::HashSet::new();
+    let mut stack = root_parents.to_vec();
+    let mut parent_actors = Vec::new();
+    while let Some(h) = stack.pop() {
+        if !seen.insert(h.clone()) {
+            continue;
+        }
+        if let Some((actor, parents)) = map.get(&h) {
+            parent_actors.push(actor.clone());
+            stack.extend(parents.iter().cloned());
+        }
+    }
+    parent_actors
+}
+
+/// Anchored hashes plus hash→index map and log size from a log file.
+type AnchoredLog = (
+    std::collections::HashSet<String>,
+    std::collections::HashMap<String, u64>,
+    u64,
+);
+
+fn read_anchored_hashes(log_path: &std::path::Path) -> Result<AnchoredLog, VerifyError> {
     let entries = dpp::transparency::read_log(log_path)?;
-    Ok(entries.into_iter().map(|e| e.hash).collect())
+    let size = entries.len() as u64;
+    let mut set = std::collections::HashSet::new();
+    let mut index = std::collections::HashMap::new();
+    for e in entries {
+        // Earliest index wins on duplicates (history is append-only).
+        index.entry(e.hash.clone()).or_insert(e.index);
+        set.insert(e.hash);
+    }
+    Ok((set, index, size))
+}
+
+/// Every DID observed in the verified graph: frame authority, decision
+/// actor, transitive parent actors, approval actors, counted endorsers.
+fn policy_graph_dids(
+    decision: &dpp::decision::DecisionPredicate,
+    opts: &VerifyOptions,
+    approvals: &[dpp::approval::ApprovalPredicate],
+    endorsers: &[String],
+) -> Vec<String> {
+    let mut dids = vec![decision.decision_actor.id.clone()];
+    if let Ok(fa) = bound_frame_authority(&opts.frame_paths, &decision.frame_hash) {
+        dids.push(fa);
+    }
+    dids.extend(transitive_parent_actors(opts, decision.parents()));
+    dids.extend(approvals.iter().map(|a| a.approval_actor.id.clone()));
+    dids.extend(endorsers.iter().cloned());
+    dids.sort();
+    dids.dedup();
+    dids
+}
+
+fn run_revoke(args: dpp::cli::RevokeArgs) -> ExitCode {
+    if args.revoke.is_empty() {
+        return cli_fail("at least one --revoke is required");
+    }
+    let key_path = match args.key {
+        Some(p) => p,
+        None => return cli_fail("--key is required"),
+    };
+    let output = match args.output {
+        Some(p) => p,
+        None => return cli_fail("--output is required"),
+    };
+    if !["human", "ai", "system"].contains(&args.authority_type.as_str()) {
+        return cli_fail("--authority-type must be human|ai|system");
+    }
+    if let Some(r) = &args.reason {
+        if r.is_empty() {
+            return cli_fail("--reason must be non-empty");
+        }
+    }
+    let timestamp = match args.timestamp {
+        Some(t) if t >= 0 => t,
+        Some(_) => return cli_fail("--timestamp must be non-negative"),
+        None => dpp::sign::current_timestamp(),
+    };
+    let key = match dpp::sign::load_signing_key(&key_path) {
+        Ok(k) => k,
+        Err(e) => return cli_fail(&e.to_string()),
+    };
+    match dpp::sign::build_revocation(
+        &key,
+        &args.revoke,
+        args.reason.as_deref(),
+        &args.authority_type,
+        timestamp,
+    ) {
+        Ok(env) => {
+            if std::fs::write(&output, &env).is_err() {
+                return cli_fail("cannot write output");
+            }
+            let _ = writeln!(
+                std::io::stderr(),
+                "[OK] revocation signed for {} DID(s)",
+                args.revoke.len()
+            );
+            ExitCode::from(0)
+        }
+        Err(e) => cli_fail(&e.to_string()),
+    }
 }

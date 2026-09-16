@@ -1173,3 +1173,46 @@ pub fn build_redaction(
     let env = sign_statement_bytes(&stmt, key, &did)?;
     Ok((env, json!({"salts": salts})))
 }
+
+/// Build + sign a revocation attestation (SPEC §46.8). Revoked DIDs are
+/// sorted, unique, and wellformed; the list is monotonic by convention.
+pub fn build_revocation(
+    key: &SigningKey,
+    revoked: &[String],
+    reason: Option<&str>,
+    actor_type: &str,
+    timestamp: i64,
+) -> Result<Vec<u8>, VerifyError> {
+    if revoked.is_empty() {
+        return Err(VerifyError::ParseError(
+            "revoked list must be non-empty".into(),
+        ));
+    }
+    if timestamp < 0 {
+        return Err(VerifyError::ParseError(
+            "timestamp must be non-negative".into(),
+        ));
+    }
+    if let Some(r) = reason {
+        if r.is_empty() {
+            return Err(VerifyError::ParseError("reason must be non-empty".into()));
+        }
+    }
+    let did = did_for_signing_key(key);
+    let atype = parse_actor_type(actor_type)?;
+    let mut sorted = revoked.to_vec();
+    sorted.sort();
+    let mut predicate = json!({
+        "revocation_authority": {"id": did, "type": atype},
+        "revoked": sorted.clone(),
+        "timestamp": timestamp,
+    });
+    if let Some(r) = reason {
+        predicate["reason"] = json!(r);
+    }
+    crate::revocation::RevocationPredicate::parse(&predicate)?;
+    let set_hash = crate::revocation::revoked_set_hash(&sorted)?;
+    let subject = crate::projection::expected_revocation_subject(&set_hash)?;
+    let stmt = build_statement(crate::revocation::PREDICATE_TYPE, subject, predicate);
+    sign_statement_bytes(&stmt, key, &did)
+}
