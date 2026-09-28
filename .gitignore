@@ -1,6 +1,9 @@
 target/
+!vendor/**/target/
 *.key
 *.pem
+!vendor/**/*.pem
+!vendor/**/*.key
 *.passphrase
 .DS_Store
 .env
