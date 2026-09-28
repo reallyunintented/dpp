@@ -1,0 +1,45 @@
+[package]
+name = "dpp-fuzz"
+version = "0.0.0"
+publish = false
+edition = "2021"
+
+[package.metadata]
+cargo-fuzz = true
+
+[dependencies]
+arbitrary = "=1.4.2"
+libfuzzer-sys = "0.4"
+serde_json = "1"
+sha2 = "0.10"
+
+[dependencies.dpp]
+path = ".."
+
+[[bin]]
+name = "fuzz-canonical"
+path = "fuzz_targets/fuzz_canonical.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "fuzz-envelope"
+path = "fuzz_targets/fuzz_envelope.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "fuzz-policy"
+path = "fuzz_targets/fuzz_policy.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "fuzz-proof"
+path = "fuzz_targets/fuzz_proof.rs"
+test = false
+doc = false
+bench = false

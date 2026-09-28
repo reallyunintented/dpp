@@ -790,7 +790,25 @@ source files; verification is byte-strict by design.
   `examples/orchestrated-agent/run.sh`, which diffs fresh output against
   golden files byte-for-byte).
 
-## 19. Command quick reference
+## 19. Property and fuzz testing
+
+Beyond the hand-written suites, invariants are checked two ways:
+
+- **proptest** (`tests/props.rs`, stable toolchain, runs in `cargo test`):
+  JCS fixpoint/ordering, duplicate-scanner agreement, Merkle inclusion and
+  consistency over random sizes, ZK proofs over random scalars, and
+  no-panic parsing of every document type over arbitrary JSON and bytes.
+  Tune with `PROPTEST_CASES=N` (default 256).
+- **libFuzzer** (`fuzz/`, nightly + C++ toolchain required):
+  `fuzz-canonical`, `fuzz-envelope`, `fuzz-policy`, `fuzz-proof` assert
+  no-panic/no-hang over raw bytes, with committed seed corpora in
+  `fuzz/corpus/`. Run `./scripts/fuzz-smoke.sh [seconds]` (default 60 per
+  target; fuzzes temp copies so the committed corpus stays curated, fails
+  only on new crash artifacts). CI runs the same script on ubuntu-latest.
+  New crashes go to `fuzz/artifacts/` (gitignored) — minimize, fix, and add
+  the regression as a unit test, not as corpus bloat.
+
+## 20. Command quick reference
 
 ```bash
 dpp keygen  --output <key> [--seed-hex <64hex>] [--type ed25519] [--encrypt]

@@ -23,3 +23,19 @@ jobs:
         # Fails if committed goldens, schemas-adjacent fixtures, or
         # generated shell integration drift from what the tree produces.
         run: git diff --exit-code -- fixtures/ schema/ completions/ man/
+
+  fuzz:
+    # libFuzzer needs nightly (-Zsanitizer) and a stock C++ toolchain.
+    # Ubuntu runners provide both; the repo's raw-ld linker script is
+    # swapped out for this job only (restored even on failure).
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@nightly
+      - run: cargo install cargo-fuzz --locked
+      - run: |
+          cp .cargo/config.toml /tmp/cfg.bak
+          printf '[source.crates-io]\nreplace-with = "vendored-sources"\n\n[source.vendored-sources]\ndirectory = "vendor"\n' > .cargo/config.toml
+      - run: ./scripts/fuzz-smoke.sh 60
+      - if: always()
+        run: cp /tmp/cfg.bak .cargo/config.toml && git diff --exit-code -- .cargo/
