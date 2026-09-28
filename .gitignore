@@ -7,3 +7,4 @@ target/
 *.passphrase
 .DS_Store
 .env
+*.out
