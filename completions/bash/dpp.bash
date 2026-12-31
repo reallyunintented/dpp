@@ -39,6 +39,9 @@ _dpp() {
             dpp,policy)
                 cmd="dpp__policy"
                 ;;
+            dpp,revoke)
+                cmd="dpp__revoke"
+                ;;
             dpp,transparency)
                 cmd="dpp__transparency"
                 ;;
@@ -74,6 +77,9 @@ _dpp() {
                 ;;
             dpp__help,policy)
                 cmd="dpp__help__policy"
+                ;;
+            dpp__help,revoke)
+                cmd="dpp__help__revoke"
                 ;;
             dpp__help,transparency)
                 cmd="dpp__help__transparency"
@@ -142,7 +148,7 @@ _dpp() {
 
     case "${cmd}" in
         dpp)
-            opts="-h -V --help --version verify frame approve keygen policy transparency frame-propose frame-sign endorse witness-cosign disclose help"
+            opts="-h -V --help --version verify frame approve keygen policy transparency frame-propose frame-sign endorse witness-cosign disclose revoke help"
             if [[ ${cur} == -* || ${COMP_CWORD} -eq 1 ]] ; then
                 COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
                 return 0
@@ -420,7 +426,7 @@ _dpp() {
             return 0
             ;;
         dpp__help)
-            opts="verify frame approve keygen policy transparency frame-propose frame-sign endorse witness-cosign disclose help"
+            opts="verify frame approve keygen policy transparency frame-propose frame-sign endorse witness-cosign disclose revoke help"
             if [[ ${cur} == -* || ${COMP_CWORD} -eq 2 ]] ; then
                 COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
                 return 0
@@ -546,6 +552,20 @@ _dpp() {
             return 0
             ;;
         dpp__help__policy)
+            opts=""
+            if [[ ${cur} == -* || ${COMP_CWORD} -eq 3 ]] ; then
+                COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
+                return 0
+            fi
+            case "${prev}" in
+                *)
+                    COMPREPLY=()
+                    ;;
+            esac
+            COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
+            return 0
+            ;;
+        dpp__help__revoke)
             opts=""
             if [[ ${cur} == -* || ${COMP_CWORD} -eq 3 ]] ; then
                 COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
@@ -698,7 +718,7 @@ _dpp() {
             return 0
             ;;
         dpp__policy)
-            opts="-h --decision --frame --parent --artifacts --policy --approval --endorsement --transparency-log --format --help"
+            opts="-h --decision --frame --parent --artifacts --policy --approval --endorsement --transparency-log --revocation --witness --format --help"
             if [[ ${cur} == -* || ${COMP_CWORD} -eq 2 ]] ; then
                 COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
                 return 0
@@ -736,7 +756,53 @@ _dpp() {
                     COMPREPLY=($(compgen -f "${cur}"))
                     return 0
                     ;;
+                --revocation)
+                    COMPREPLY=($(compgen -f "${cur}"))
+                    return 0
+                    ;;
+                --witness)
+                    COMPREPLY=($(compgen -f "${cur}"))
+                    return 0
+                    ;;
                 --format)
+                    COMPREPLY=($(compgen -f "${cur}"))
+                    return 0
+                    ;;
+                *)
+                    COMPREPLY=()
+                    ;;
+            esac
+            COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
+            return 0
+            ;;
+        dpp__revoke)
+            opts="-h --revoke --reason --key --authority-type --timestamp --output --help"
+            if [[ ${cur} == -* || ${COMP_CWORD} -eq 2 ]] ; then
+                COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
+                return 0
+            fi
+            case "${prev}" in
+                --revoke)
+                    COMPREPLY=($(compgen -f "${cur}"))
+                    return 0
+                    ;;
+                --reason)
+                    COMPREPLY=($(compgen -f "${cur}"))
+                    return 0
+                    ;;
+                --key)
+                    COMPREPLY=($(compgen -f "${cur}"))
+                    return 0
+                    ;;
+                --authority-type)
+                    COMPREPLY=($(compgen -f "${cur}"))
+                    return 0
+                    ;;
+                --timestamp)
+                    COMPREPLY=($(compgen -f "${cur}"))
+                    return 0
+                    ;;
+                --output)
                     COMPREPLY=($(compgen -f "${cur}"))
                     return 0
                     ;;
