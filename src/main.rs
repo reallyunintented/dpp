@@ -1690,7 +1690,7 @@ fn run_disclosure_verify(args: dpp::cli::VerifyArgs) -> ExitCode {
         frame_paths: args.frame,
         frame_context_paths: args.frame_context,
         parent_paths: args.parent,
-        decision_path_for_approval: args.decision,
+        decision_path_for_approval: args.decision.clone(),
         artifacts_dir: args.artifacts,
         transparency_log: None,
     };
@@ -1708,18 +1708,19 @@ fn run_disclosure_verify(args: dpp::cli::VerifyArgs) -> ExitCode {
     // 2. Linked redactions, standalone (no graphs: the pruning point).
     let mut commitments: std::collections::HashMap<(String, String), ([u8; 32], String)> =
         std::collections::HashMap::new();
-    let mut register = |rp: &dpp::redaction::RedactionPredicate| {
-        for c in &rp.concealed {
-            commitments.insert(
-                (rp.decision_hash.clone(), c.field.clone()),
-                (
-                    dpp::zk::decode_commitment(&c.commitment)
-                        .map(|p| dpp::zk::compress_point(&p))
-                        .unwrap_or([0u8; 32]),
-                    c.digest.clone(),
-                ),
+    // False when a field is already registered with different contents:
+    // a later redaction must never replace an earlier one.
+    let mut register = |rp: &dpp::redaction::RedactionPredicate| -> bool {
+        rp.concealed.iter().all(|c| {
+            let entry = (
+                dpp::zk::decode_commitment(&c.commitment)
+                    .map(|p| dpp::zk::compress_point(&p))
+                    .unwrap_or([0u8; 32]),
+                c.digest.clone(),
             );
-        }
+            let key = (rp.decision_hash.clone(), c.field.clone());
+            commitments.entry(key).or_insert_with(|| entry.clone()) == &entry
+        })
     };
     let own_rp = match load_verified_predicate_from(&redaction_bytes)
         .ok()
@@ -1732,17 +1733,36 @@ fn run_disclosure_verify(args: dpp::cli::VerifyArgs) -> ExitCode {
     for linked in &pkg.linked {
         match dpp::disclosure::verify_linked_redaction(linked) {
             Ok(rp) => {
+                if rp.decision_hash == own_rp.decision_hash && rp.redactor.id != own_rp.redactor.id
+                {
+                    return fail1("linked redaction is not by the decision actor".to_string());
+                }
+                if !register(&rp) {
+                    return fail1(format!(
+                        "conflicting redactions for {}",
+                        shorten(&rp.decision_hash)
+                    ));
+                }
                 let _ = writeln!(
                     std::io::stderr(),
-                    "[OK] linked redaction valid for {}",
-                    shorten(&rp.decision_hash)
+                    "[OK] linked redaction valid for {}, signed by {} (its decision was not checked)",
+                    shorten(&rp.decision_hash),
+                    rp.redactor.id
                 );
-                register(&rp);
             }
             Err(e) => return fail1(format!("linked redaction invalid: {e}")),
         }
     }
-    // 3. Revealed digests recomputed.
+    // 3. Revealed digests recomputed, and compared with the decision itself:
+    // a digest only proves what the redactor committed to.
+    let decision = match args.decision.as_deref().map(load_verified_predicate) {
+        Some(Ok(p))
+            if dpp::decision::decision_hash(&p).ok().as_ref() == Some(&own_rp.decision_hash) =>
+        {
+            p
+        }
+        _ => return fail1("cannot re-read the referenced decision".to_string()),
+    };
     for r in &pkg.revealed {
         let key = (own_rp.decision_hash.clone(), r.field.clone());
         let Some((_, digest)) = commitments.get(&key) else {
@@ -1750,6 +1770,14 @@ fn run_disclosure_verify(args: dpp::cli::VerifyArgs) -> ExitCode {
         };
         if &dpp::redaction::concealment_digest(&r.salt, &r.value) != digest {
             return fail1(format!("revealed digest mismatch for {}", r.field));
+        }
+        let actual = dpp::redaction::parse_field_path(&r.field)
+            .and_then(|p| dpp::redaction::resolve_field(&decision, &p));
+        if actual.ok().as_ref() != Some(&r.value) {
+            return fail1(format!(
+                "revealed value for {} differs from the decision",
+                r.field
+            ));
         }
         let _ = writeln!(std::io::stderr(), "[OK] revealed {} opens", r.field);
     }

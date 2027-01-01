@@ -2672,7 +2672,17 @@ CSPRNG output in production (deterministic nonces only in test vectors).
 Proof encodings are fixed-size little-endian scalars/points with a
 1-byte tag; exact layouts are test-vectored in `tests/disclosure.rs`.
 `dpp verify --kind disclosure` checks the redaction attestation, all
-revealed digests, and every attached proof.
+revealed digests, and every attached proof. It also enforces:
+
+- The redactor DID MUST equal the decision actor DID (also under
+  `--kind redaction`). Anyone else could commit to invented values.
+- Every revealed value MUST equal that field in the supplied decision. A
+  matching digest alone only shows what the redactor committed to.
+- A linked redaction MUST NOT contradict an entry already present for the
+  same decision and field. One for the package's own decision MUST have the
+  same redactor. For any other decision, the report names the signer and the
+  verifier has to judge whether to trust it: that decision is not checked.
+- Field paths have exactly one spelling (`[0]`, never `[00]` or `[+0]`).
 
 ## 50.5 Explicit limits
 

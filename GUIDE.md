@@ -639,7 +639,12 @@ attestation). Cross-graph linkage adds `--linked red2.dpp.json
 --linked-salts s2.json --linked-decision d2.dpp.json` with
 `--dleq 'rejections[0].reason=<decision-hash>/rejections[0].reason'`;
 linked redactions verify standalone (signature, binding) without their
-decision graphs — that is the pruning point.
+decision graphs — that is the pruning point. The report names who signed each
+linked redaction; check that DID yourself, because nothing ties it to the
+linked decision's real actor.
+
+Verification compares every revealed value with the decision you supply, and
+only accepts a redaction signed by that decision's own actor.
 
 **What the proofs buy — and don't.** An opening proof binds the prover to
 *some* hidden content; a DLEQ proof binds two hidden contents as *equal*.

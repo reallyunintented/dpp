@@ -18,6 +18,7 @@ pub struct ApprovalPredicate {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct ApprovalActor {
     pub id: String,
     #[serde(rename = "type")]

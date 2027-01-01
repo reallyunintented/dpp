@@ -53,14 +53,20 @@ pub fn parse_field_path(s: &str) -> Result<FieldPath, VerifyError> {
                 .and_then(|r| r.strip_suffix(']'))
                 .ok_or_else(err)?;
             let index: usize = idx.parse().map_err(|_| err())?;
-            if !allowed_subfield(name, sub) {
+            if name == "execution_context" || !allowed_subfield(name, sub) {
                 return Err(err());
             }
-            return Ok(FieldPath {
+            let path = FieldPath {
                 collection: name.to_string(),
                 index: Some(index),
                 subfield: sub.to_string(),
-            });
+            };
+            // `[00]` and `[+0]` parse as 0: accept only the canonical
+            // spelling, or one field could be listed twice.
+            if path.canonical() != s {
+                return Err(err());
+            }
+            return Ok(path);
         }
         // Bare `execution_context.model_id`.
         if head == "execution_context" && allowed_subfield(head, sub) {
@@ -107,6 +113,7 @@ pub fn concealment_digest(salt: &[u8; 32], value: &str) -> String {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct ConcealedEntry {
     pub field: String,
     pub digest: String,

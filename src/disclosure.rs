@@ -247,9 +247,14 @@ fn parse_proof_doc(e: &Value) -> Result<ProofDoc, VerifyError> {
                     return Err(VerifyError::ParseError(format!("unknown equal field: {k}")));
                 }
             }
+            let side = |k: &str| {
+                parse_proof_ref(o.get(k).ok_or_else(|| {
+                    VerifyError::ParseError(format!("equal proof is missing {k}"))
+                })?)
+            };
             Ok(ProofDoc::Equal {
-                left: parse_proof_ref(&o["left"])?,
-                right: parse_proof_ref(&o["right"])?,
+                left: side("left")?,
+                right: side("right")?,
                 a1: req_hex(o, "a1")?,
                 a2: req_hex(o, "a2")?,
                 s1: req_hex(o, "s1")?,
