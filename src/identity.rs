@@ -7,6 +7,10 @@ use crate::errors::VerifyError;
 
 pub const MULTICODEC_ED25519_PREFIX: [u8; 2] = [0xed, 0x01];
 
+/// A 34-byte key needs at most 47 base58 digits. Decoding is quadratic and
+/// runs before any signature check, so longer input is refused up front.
+const MAX_BASE58_LEN: usize = 64;
+
 /// Decode `did:key:z…` → 32-byte Ed25519 public key.
 pub fn parse_did_key(did: &str) -> Result<[u8; 32], VerifyError> {
     let mb = did
@@ -15,6 +19,11 @@ pub fn parse_did_key(did: &str) -> Result<[u8; 32], VerifyError> {
     let b58 = mb.strip_prefix('z').ok_or_else(|| {
         VerifyError::IdentityBindingError("did:key must use base58btc (z) multibase".into())
     })?;
+    if b58.len() > MAX_BASE58_LEN {
+        return Err(VerifyError::IdentityBindingError(
+            "did:key is too long for an Ed25519 key".into(),
+        ));
+    }
     let raw = bs58::decode(b58).into_vec().map_err(|e| {
         VerifyError::IdentityBindingError(format!("did:key base58 decode failed: {e}"))
     })?;

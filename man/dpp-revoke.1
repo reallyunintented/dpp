@@ -1,0 +1,31 @@
+.ie \n(.g .ds Aq \(aq
+.el .ds Aq '
+.TH dpp-revoke 1  "dpp reference implementation" "DPP Manual"
+.SH NAME
+dpp\-revoke \- Sign a revocation list as a revocation authority
+.SH SYNOPSIS
+\fBdpp revoke\fR [\fB\-\-revoke\fR] [\fB\-\-reason\fR] [\fB\-\-key\fR] [\fB\-\-authority\-type\fR] [\fB\-\-timestamp\fR] [\fB\-\-output\fR] [\fB\-h\fR|\fB\-\-help\fR] 
+.SH DESCRIPTION
+Sign a revocation list as a revocation authority
+.SH OPTIONS
+.TP
+\fB\-\-revoke\fR=\fIREVOKE\fR
+Revoked DID(s); repeatable, at least one required
+.TP
+\fB\-\-reason\fR=\fIREASON\fR
+Optional non\-empty reason
+.TP
+\fB\-\-key\fR=\fIKEY\fR
+Signing (revocation authority) key
+.TP
+\fB\-\-authority\-type\fR=\fIauthority\-type\fR [default: system]
+Authority type: human | ai | system
+.TP
+\fB\-\-timestamp\fR=\fITIMESTAMP\fR
+Unix timestamp override (default: now)
+.TP
+\fB\-\-output\fR=\fIOUTPUT\fR
+Output envelope path
+.TP
+\fB\-h\fR, \fB\-\-help\fR
+Print help

@@ -26,6 +26,7 @@ pub struct DecisionPredicate {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct DecisionActor {
     pub id: String,
     #[serde(rename = "type")]
@@ -33,11 +34,13 @@ pub struct DecisionActor {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct Outcome {
     pub selected: String,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct Rejection {
     pub candidate: String,
     pub reason: String,
@@ -45,6 +48,7 @@ pub struct Rejection {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct Unresolved {
     pub candidate: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -52,6 +56,7 @@ pub struct Unresolved {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct Evaluation {
     pub candidate: String,
     pub operation: String,
@@ -59,6 +64,7 @@ pub struct Evaluation {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct ExecutionContext {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub model_id: Option<String>,

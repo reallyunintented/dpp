@@ -19,6 +19,7 @@ pub struct FramePredicate {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct FrameAuthority {
     pub id: String,
     #[serde(rename = "type")]

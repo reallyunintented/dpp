@@ -92,6 +92,8 @@ _arguments "${_arguments_options[@]}" \
 '*--approval=[Approval attestations; repeatable. Required iff the policy demands human approval or quorum]:APPROVAL:_files' \
 '*--endorsement=[Endorsement attestations for endorsement quorum; repeatable]:ENDORSEMENT:_files' \
 '--transparency-log=[Transparency log for the transparency-inclusion rule]:transparency-log:_files' \
+'*--revocation=[Revocation lists; repeatable. Only listed authorities count]:REVOCATION:_files' \
+'*--witness=[Witness attestations for witness quorum; repeatable]:WITNESS:_files' \
 '--format=[Output format\: text | json]:FORMAT: ' \
 '-h[Print help]' \
 '--help[Print help]' \
@@ -265,6 +267,18 @@ _arguments "${_arguments_options[@]}" \
 '--help[Print help]' \
 && ret=0
 ;;
+(revoke)
+_arguments "${_arguments_options[@]}" \
+'*--revoke=[Revoked DID(s); repeatable, at least one required]:REVOKE: ' \
+'--reason=[Optional non-empty reason]:REASON: ' \
+'--key=[Signing (revocation authority) key]:KEY:_files' \
+'--authority-type=[Authority type\: human | ai | system]:authority-type: ' \
+'--timestamp=[Unix timestamp override (default\: now)]:TIMESTAMP: ' \
+'--output=[Output envelope path]:OUTPUT:_files' \
+'-h[Print help]' \
+'--help[Print help]' \
+&& ret=0
+;;
 (help)
 _arguments "${_arguments_options[@]}" \
 ":: :_dpp__help_commands" \
@@ -353,6 +367,10 @@ _arguments "${_arguments_options[@]}" \
 _arguments "${_arguments_options[@]}" \
 && ret=0
 ;;
+(revoke)
+_arguments "${_arguments_options[@]}" \
+&& ret=0
+;;
 (help)
 _arguments "${_arguments_options[@]}" \
 && ret=0
@@ -380,6 +398,7 @@ _dpp_commands() {
 'endorse:Countersign agreement with an exact Frame hash' \
 'witness-cosign:Witness a transparency log state (root + size)' \
 'disclose:Build a disclosure package from a redaction attestation + salts' \
+'revoke:Sign a revocation list as a revocation authority' \
 'help:Print this message or the help of the given subcommand(s)' \
     )
     _describe -t commands 'dpp commands' commands "$@"
@@ -488,6 +507,7 @@ _dpp__help_commands() {
 'endorse:Countersign agreement with an exact Frame hash' \
 'witness-cosign:Witness a transparency log state (root + size)' \
 'disclose:Build a disclosure package from a redaction attestation + salts' \
+'revoke:Sign a revocation list as a revocation authority' \
 'help:Print this message or the help of the given subcommand(s)' \
     )
     _describe -t commands 'dpp help commands' commands "$@"
@@ -548,6 +568,16 @@ _dpp__transparency__help__prove_commands() {
 _dpp__transparency__prove_commands() {
     local commands; commands=()
     _describe -t commands 'dpp transparency prove commands' commands "$@"
+}
+(( $+functions[_dpp__help__revoke_commands] )) ||
+_dpp__help__revoke_commands() {
+    local commands; commands=()
+    _describe -t commands 'dpp help revoke commands' commands "$@"
+}
+(( $+functions[_dpp__revoke_commands] )) ||
+_dpp__revoke_commands() {
+    local commands; commands=()
+    _describe -t commands 'dpp revoke commands' commands "$@"
 }
 (( $+functions[_dpp__help__transparency__root_commands] )) ||
 _dpp__help__transparency__root_commands() {

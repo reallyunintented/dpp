@@ -20,7 +20,6 @@ pub fn parse_strict_statement(raw: &[u8]) -> Result<Statement, VerifyError> {
     let text = std::str::from_utf8(raw)
         .map_err(|_| VerifyError::ParseError("payload is not valid UTF-8".into()))?;
     check_no_duplicates(text)?;
-    check_no_duplicates(text)?;
     let raw_value: Value = serde_json::from_str(text)
         .map_err(|e| VerifyError::ParseError(format!("invalid JSON: {e}")))?;
     let object = raw_value
@@ -227,10 +226,14 @@ pub fn check_no_duplicates(text: &str) -> Result<(), VerifyError> {
                         *top = false;
                     }
                 }
-                // skip until delimiter
+                // Skip until a delimiter. Whitespace here must match `skip_ws`:
+                // `is_ascii_whitespace` also stops at form feed, which nothing
+                // else consumes, so the scan would never end.
                 while idx < bytes.len()
-                    && !matches!(bytes[idx], b',' | b'}' | b']' | b'"' | b'{' | b'[')
-                    && !bytes[idx].is_ascii_whitespace()
+                    && !matches!(
+                        bytes[idx],
+                        b',' | b'}' | b']' | b'"' | b'{' | b'[' | b' ' | b'\t' | b'\n' | b'\r'
+                    )
                 {
                     idx += 1;
                 }
@@ -309,6 +312,19 @@ mod tests {
     fn rejects_nested_duplicates() {
         let bad = r#"{"a":{"b":1,"b":2}}"#;
         assert!(check_no_duplicates(bad).is_err());
+    }
+
+    #[test]
+    fn form_feed_is_not_json_whitespace() {
+        // Outside strings, the scanner used to loop forever on this byte.
+        for raw in [
+            "\u{c}",
+            "{\"a\":1}\u{c}",
+            "{\"a\":\u{c}1}",
+            "{\"a\":1\u{c}}",
+        ] {
+            assert!(parse_strict_statement(raw.as_bytes()).is_err());
+        }
     }
 
     #[test]

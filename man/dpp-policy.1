@@ -4,7 +4,7 @@
 .SH NAME
 dpp\-policy \- Evaluate an organizational policy over a verified Decision
 .SH SYNOPSIS
-\fBdpp policy\fR [\fB\-\-decision\fR] [\fB\-\-frame\fR] [\fB\-\-parent\fR] [\fB\-\-artifacts\fR] [\fB\-\-policy\fR] [\fB\-\-approval\fR] [\fB\-\-endorsement\fR] [\fB\-\-transparency\-log\fR] [\fB\-\-format\fR] [\fB\-h\fR|\fB\-\-help\fR] 
+\fBdpp policy\fR [\fB\-\-decision\fR] [\fB\-\-frame\fR] [\fB\-\-parent\fR] [\fB\-\-artifacts\fR] [\fB\-\-policy\fR] [\fB\-\-approval\fR] [\fB\-\-endorsement\fR] [\fB\-\-transparency\-log\fR] [\fB\-\-revocation\fR] [\fB\-\-witness\fR] [\fB\-\-format\fR] [\fB\-h\fR|\fB\-\-help\fR] 
 .SH DESCRIPTION
 Evaluate an organizational policy over a verified Decision
 .SH OPTIONS
@@ -32,6 +32,12 @@ Endorsement attestations for endorsement quorum; repeatable
 .TP
 \fB\-\-transparency\-log\fR=\fItransparency\-log\fR
 Transparency log for the transparency\-inclusion rule
+.TP
+\fB\-\-revocation\fR=\fIREVOCATION\fR
+Revocation lists; repeatable. Only listed authorities count
+.TP
+\fB\-\-witness\fR=\fIWITNESS\fR
+Witness attestations for witness quorum; repeatable
 .TP
 \fB\-\-format\fR=\fIFORMAT\fR [default: text]
 Output format: text | json

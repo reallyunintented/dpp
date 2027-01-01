@@ -461,6 +461,10 @@ fn verify_decision_recursive(
 
     // 16. parents recurse.
     for p in node.parents.iter() {
+        // A shared ancestor is checked once, not once per path to it.
+        if dfs.visited.contains(p) {
+            continue;
+        }
         let child = ctx
             .graph
             .decisions
@@ -913,6 +917,14 @@ pub fn verify_envelope_bytes(
                     return Err(VerifyError::HashBindingError(format!(
                         "redaction references {} but decision hashes to {}",
                         single.content_hash, dec_node.decision_hash
+                    )));
+                }
+                // Only the decision's own actor knows and may conceal its
+                // fields; anyone else could commit to invented values.
+                if dec_node.predicate.decision_actor.id != single.actor_id {
+                    return Err(VerifyError::IdentityBindingError(format!(
+                        "redactor {} is not the decision actor",
+                        single.actor_id
                     )));
                 }
                 ok_lines.push("redaction binding valid".into());

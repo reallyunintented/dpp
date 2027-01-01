@@ -131,6 +131,16 @@ proptest! {
         let _ = dpp::canonical::reject_non_ijson(&v);
     }
 
+    /// Same for text built from JSON syntax and near-whitespace, which random
+    /// bytes rarely produce. The scanner must also terminate.
+    #[test]
+    fn scanner_terminates_on_json_like_text(
+        text in "[\\[\\]{}:,\"\\\\ \\t\\n\\r\\x0B\\x0C0-9a-u]{0,40}"
+    ) {
+        let _ = dpp::canonical::check_no_duplicates(&text);
+        let _ = dpp::canonical::parse_strict_statement(text.as_bytes());
+    }
+
     /// Byte-level entry points never panic on arbitrary bytes/strings.
     #[test]
     fn parsers_no_panic_bytes(data in prop::collection::vec(any::<u8>(), 0..512)) {
